@@ -1,7 +1,12 @@
-"""Browser tests. Build studio first. No API, private media or GPU required."""
+"""Test the actual frontend export and a temporary CPU-only FastAPI server."""
 import base64
 import csv
 import io
+import json
+import socket
+import sys
+import time
+import urllib.request
 import os
 import subprocess
 import tempfile
@@ -30,17 +35,33 @@ def clip(mask):
 class StudioUI(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        import json
-        assets = ROOT / "studio/dist/assets"
-        js = next(assets.glob("*.js")).read_text().replace("</script", "<\\/script")
-        css = next(assets.glob("*.css")).read_text()
-        data = json.dumps({"video": clip(False), "matte": clip(True)})
         cls.tmp = tempfile.TemporaryDirectory()
         cls.addClassCleanup(cls.tmp.cleanup)
-        cls.path = Path(cls.tmp.name) / "demo.html"
-        cls.path.write_text(f"""<!doctype html><meta charset=utf-8><style>{css}</style>
-        <div id="root"></div><script>window.__fashionDemo={data}</script>
-        <script type="module">{js}</script>""")
+        cls.demo = json.dumps({"video": clip(False), "matte": clip(True)})
+        env = dict(os.environ, STUDIO_DATA=cls.tmp.name)
+        env.pop("COMFY_ROOT", None)
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        cls.url = f"http://127.0.0.1:{port}"
+        server = subprocess.Popen(
+            [sys.executable, "-m", "uvicorn", "gpu.app:app", "--host", "127.0.0.1",
+             "--port", str(port), "--log-level", "warning"], cwd=ROOT, env=env,
+        )
+        cls.addClassCleanup(server.wait, 10)
+        cls.addClassCleanup(server.terminate)
+        for _ in range(100):
+            try:
+                with urllib.request.urlopen(cls.url + "/api/info", timeout=1) as res:
+                    if json.load(res)["engine"] == "check":
+                        break
+            except OSError:
+                pass
+            if server.poll() is not None:
+                raise RuntimeError("Test API stopped before startup")
+            time.sleep(0.1)
+        else:
+            raise RuntimeError("CPU test API did not start")
         pw = sync_playwright().start()
         cls.addClassCleanup(pw.stop)
         cls.browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH"))
@@ -49,8 +70,40 @@ class StudioUI(unittest.TestCase):
     def setUp(self):
         self.p = self.browser.new_page()
         self.addCleanup(self.p.context.close)
-        self.p.set_default_timeout(3500)
-        self.p.goto(self.path.as_uri())
+        self.p.set_default_timeout(10000)
+        self.errors = []
+        self.p.on("pageerror", lambda err: self.errors.append(str(err)))
+        if self._testMethodName != "test_next_export_with_fastapi":
+            self.p.add_init_script("window.__fashionDemo = " + self.demo)
+        self.p.goto(self.url)
+
+    def tearDown(self):
+        self.assertEqual(self.errors, [])
+
+    def test_next_export_with_fastapi(self):
+        page = self.p
+        expect(page.locator('script[src*="/_next/static/"]').first).to_be_attached()
+        expect(page.locator("html")).to_have_attribute("lang", "vi")
+        expect(page.locator(".appbar .badge")).to_contain_text("CPU")
+        fixture = subprocess.check_output([
+            "ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i",
+            "color=pink:s=96x160", "-frames:v", "1", "-c:v", "png", "-f", "image2pipe", "-",
+        ])
+        for key in ("video", "product"):
+            page.locator(f'input[aria-label="Tải {key}"]').set_input_files(
+                {"name": key + ".png", "mimeType": "image/png", "buffer": fixture}
+            )
+        with page.expect_response(lambda r: r.url.endswith("/api/jobs")) as submitted:
+            page.get_by_role("button", name="Kiểm tra trên CPU").click()
+        self.assertEqual(submitted.value.status, 202)
+        job_id = submitted.value.json()["id"]
+        expect(page.locator(".t-right footer")).to_contain_text("Clip kiểm tra", timeout=25000)
+        record = page.request.get(f"{self.url}/api/jobs/{job_id}").json()
+        self.assertIs(record["ai"], False)
+        self.assertEqual(record["status"], "done")
+        video = page.request.get(f"{self.url}/api/jobs/{job_id}/video")
+        self.assertEqual(video.headers["content-type"], "video/mp4")
+        self.assertIn(b"ftyp", video.body()[:32])
 
     def test_mask_frame(self):
         page = self.p
