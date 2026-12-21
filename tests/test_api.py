@@ -87,6 +87,20 @@ class StudioTest(unittest.TestCase):
             time.sleep(0.07)
         self.fail("timeout")
 
+    def test_reject_unchecked_model_before_queue(self):
+        g = fixture()
+        g["settings"]["model"] = "14B"
+        with patch.object(service, "ENGINE", "comfy"), patch.dict(
+            os.environ, STUDIO_MODEL="1.3B"
+        ), patch.object(service.pool, "submit") as enqueue:
+            r = self.client.post(
+                "/api/jobs", data={"graph": json.dumps(g)},
+                files={"video": ("test.mp4", b"video"), "product": ("test.png", b"image")},
+            )
+            self.assertEqual(r.status_code, 422)
+            self.assertIn("1.3B", r.json()["detail"])
+            enqueue.assert_not_called()
+
     def test_dry(self):
         p, j = self.send(fixture())
         self.assertEqual(j["status"], "done", j)

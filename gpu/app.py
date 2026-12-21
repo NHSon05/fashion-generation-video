@@ -142,6 +142,9 @@ def submit(
         g = Graph.model_validate_json(graph).validate_links()
     except ValueError as exc:
         raise HTTPException(422, str(exc)[:260]) from None
+    checked = os.getenv("STUDIO_MODEL")
+    if ENGINE == "comfy" and "tryon" in g.nodes and checked and g.settings.model != checked:
+        raise HTTPException(422, f"Máy này đã kiểm tra VACE {checked}. Chọn {checked} hoặc khởi động lại với MODEL phù hợp.")
     if not slot.acquire(False):
         raise HTTPException(409, "Máy đang xử lý một tác vụ. Hãy chờ hoàn tất.")
     key = uuid.uuid4().hex

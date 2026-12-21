@@ -1,0 +1,45 @@
+PYTHON ?= python3
+VENV ?= .venv
+PY ?= $(VENV)/bin/python
+PORT ?= 8000
+MODEL ?= 1.3B
+.DEFAULT_GOAL := help
+.PHONY: help setup install-api install-ui build test check run gpu preflight require-dist
+
+help:
+	@echo 'make setup    Cài Python và Node, build Studio'
+	@echo 'make check    Build, chạy test CPU, kiểm tra workflow'
+	@echo 'make run      Mở Studio tại 127.0.0.1 ở chế độ kiểm tra'
+	@echo 'make gpu COMFY_ROOT=/workspace/ComfyUI MODEL=1.3B'
+
+install-api:
+	$(PYTHON) -m venv "$(VENV)"
+	"$(PY)" -m pip install -r requirements.txt
+
+install-ui:
+	npm --prefix studio ci --no-audit --no-fund
+
+setup: install-api install-ui
+	$(MAKE) build
+
+build:
+	npm --prefix studio run build
+
+test:
+	env -u COMFY_ROOT -u STUDIO_MODEL "$(PY)" -m unittest discover -s tests -v
+
+check: build test
+	"$(PY)" -m gpu.doctor
+
+require-dist:
+	@test -f studio/dist/index.html || (echo 'Chưa có UI. Chạy make setup hoặc make build.' && exit 1)
+
+run: require-dist
+	env -u COMFY_ROOT "$(PY)" -m uvicorn gpu.app:app --host 127.0.0.1 --port "$(PORT)" --workers 1
+
+preflight:
+	@test -n "$(COMFY_ROOT)" || (echo 'Cần COMFY_ROOT trỏ đến thư mục ComfyUI trên máy GPU.' && exit 1)
+	"$(PY)" -m gpu.doctor --comfy-root "$(COMFY_ROOT)" --model "$(MODEL)"
+
+gpu: require-dist preflight
+	STUDIO_MODEL="$(MODEL)" COMFY_ROOT="$(COMFY_ROOT)" "$(PY)" -m uvicorn gpu.app:app --host 127.0.0.1 --port "$(PORT)" --workers 1

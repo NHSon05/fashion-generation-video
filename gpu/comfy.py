@@ -8,6 +8,34 @@ import httpx
 from .graph import compile_vace
 
 
+LOADERS = (("7", "unet_name"), ("9", "clip_name"), ("10", "vae_name"))
+
+
+def check_nodes(graph, meta):
+    """Validate native nodes and model names against this ComfyUI instance."""
+    missing = sorted({n["class_type"] for n in graph.values()} - meta.keys())
+    if missing:
+        raise RuntimeError("Thiếu node ComfyUI: " + ", ".join(missing))
+    for i, field in LOADERS:
+        n = graph[i]
+        required = meta[n["class_type"]]["input"]["required"]
+        options = required.get(field) or []
+        if options and isinstance(options[0], list):
+            choices = options[0]
+        elif len(options) > 1 and isinstance(options[1], dict):
+            choices = options[1].get("options", [])
+        else:
+            choices = []
+        if n["inputs"][field] not in choices:
+            raise RuntimeError("ComfyUI thiếu " + n["inputs"][field])
+    # ComfyUI exposes either a flat codec or the dynamic format.codec input.
+    schema = meta["SaveVideo"]["input"]
+    fields = graph["18"]["inputs"]
+    if any("codec" in schema.get(k, {}) for k in ("required", "optional")):
+        if "format.codec" in fields:
+            fields["codec"] = fields.pop("format.codec")
+
+
 def execute(d, g, key, size, report):
     root = Path(os.environ["COMFY_ROOT"]).resolve()
     where = root / "input"
@@ -18,21 +46,7 @@ def execute(d, g, key, size, report):
         base_url="http://127.0.0.1:8188", timeout=20, trust_env=False
     ) as api:
         meta = api.get("/object_info").raise_for_status().json()
-        missing = sorted({n["class_type"] for n in graph.values()} - meta.keys())
-        if missing:
-            raise RuntimeError("Thiếu node ComfyUI: " + ", ".join(missing))
-        for i, field in [("7", "unet_name"), ("9", "clip_name"), ("10", "vae_name")]:
-            n = graph[i]
-            options = meta[n["class_type"]]["input"]["required"][field]
-            choices = (
-                options[0]
-                if isinstance(options[0], list)
-                else options[1].get("options", [])
-                if len(options) > 1
-                else []
-            )
-            if choices and n["inputs"][field] not in choices:
-                raise RuntimeError("ComfyUI thiếu " + n["inputs"][field])
+        check_nodes(graph, meta)
         staged = []
         finished = False
         sent = False
