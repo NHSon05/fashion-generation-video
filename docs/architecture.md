@@ -24,6 +24,8 @@ flowchart TD
     K --> L["Xem trước và tải xuống"]
 ```
 
+**Frontend** — Next.js 16 App Router xuất trang tĩnh vào `studio/dist`. Layout nạp CSS chung và trang chính nạp Studio phía client vì trình dựng dùng localStorage, canvas và video. Thay đồ và Workflow tiếp tục chia sẻ trạng thái. Tab Kế hoạch nạp `studio/public/plan.html`. Trong khi phát triển, `make dev-ui` chạy cổng 3000 và chuyển tiếp `/api` tới `make dev-api` trên cổng 8000. Khi triển khai, FastAPI phục vụ bản xuất trực tiếp cùng API, không cần tiến trình Node.js trên máy GPU.
+
 **Trên Mac** — `make run` phục vụ bản web đã build cùng API ở cổng 8000. Chế độ này kiểm tra cả nguồn, ảnh và mask nếu workflow có node thay đồ. Trường `ai=false` trong bản ghi xác nhận clip trả về là nguồn đã chuẩn hóa. Ảnh đầu vào được lặp thành clip tĩnh. Tạo chuyển động mới từ một ảnh là bài toán khác.
 
 **Trên máy thuê** — Chạy ComfyUI trên 127.0.0.1 cổng 8188 và API trên 127.0.0.1 cổng 8000. Mở đường hầm SSH từ cổng 8001 của Mac đến 8000 của máy thuê. Trình duyệt gửi tệp thẳng đến API qua đường hầm. API và ComfyUI dùng chung thư mục input và output. Chỉ đổi URL của ComfyUI sang địa chỉ máy khác sẽ làm hỏng bước trao đổi tệp. Notebook Colab độc lập, chưa nhận job từ Studio.
@@ -33,7 +35,7 @@ flowchart TD
 | Thành phần | Trách nhiệm | Điểm cần giữ khi mở rộng |
 | --- | --- | --- |
 | `studio/src/TryOn.tsx` | Chọn ảnh hoặc MP4, thư viện tối đa 8 trang phục, prompt, vùng sửa, xem kết quả | Mỗi lần gửi một trang phục. Prompt Enhancer dùng mẫu văn bản cục bộ |
-| `studio/src/main.tsx` | React, TypeScript, React Flow, lịch sử chỉnh sửa, đồng bộ form với đồ thị và gọi API | Tách dần trạng thái workflow, upload và theo dõi job thành các module có test |
+| `studio/src/Studio.tsx` | React, TypeScript, React Flow, lịch sử chỉnh sửa, đồng bộ form với đồ thị và gọi API | Tách dần trạng thái workflow, upload và theo dõi job thành các module có test |
 | `gpu/app.py` | FastAPI nhận multipart, giữ một lượt chạy, cập nhật trạng thái và phục vụ MP4 | Một tiến trình Uvicorn. Khóa trong bộ nhớ chỉ có hiệu lực trong tiến trình |
 | `gpu/graph.py` | Pydantic kiểm tra 8 loại node, cổng và tham số. Biên dịch sang đồ thị ComfyUI | Chỉ chấp nhận Studio v1. Không chạy Python, đường dẫn hay node tùy ý từ trình duyệt |
 | `gpu/media.py` | ffprobe đọc kích thước hiển thị, FFmpeg chọn đoạn, giữ tỷ lệ và thêm viền | Áp dụng cùng phép biến đổi cho nguồn và mask. Đầu ra H.264 chưa có âm thanh |

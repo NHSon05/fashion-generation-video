@@ -73,14 +73,16 @@ class StudioUI(unittest.TestCase):
         self.p.set_default_timeout(10000)
         self.errors = []
         self.p.on("pageerror", lambda err: self.errors.append(str(err)))
-        if self._testMethodName != "test_next_export_with_fastapi":
-            self.p.add_init_script("window.__fashionDemo = " + self.demo)
+
+    def open_demo(self):
+        self.p.add_init_script("window.__fashionDemo = " + self.demo)
         self.p.goto(self.url)
 
     def tearDown(self):
         self.assertEqual(self.errors, [])
 
     def test_next_export_with_fastapi(self):
+        self.p.goto(self.url)
         page = self.p
         expect(page.locator('script[src*="/_next/static/"]').first).to_be_attached()
         expect(page.locator("html")).to_have_attribute("lang", "vi")
@@ -106,6 +108,7 @@ class StudioUI(unittest.TestCase):
         self.assertIn(b"ftyp", video.body()[:32])
 
     def test_mask_frame(self):
+        self.open_demo()
         page = self.p
         page.get_by_role("button", name="Soi mask", exact=True).click()
         canvas = page.locator("canvas[aria-label='Vùng thay đồ']")
@@ -124,6 +127,7 @@ class StudioUI(unittest.TestCase):
         expect(page.locator(".t-stage video")).to_be_visible()
 
     def test_workflow_keeps_duration(self):
+        self.open_demo()
         self.p.locator(".t-slider select").select_option("9")
         self.p.get_by_role("navigation").get_by_text("Workflow", exact=True).click()
         expect(self.p.locator(".block")).to_have_count(7)
@@ -131,6 +135,7 @@ class StudioUI(unittest.TestCase):
         expect(self.p.locator(".t-slider select")).to_have_value("9")
 
     def test_plan(self):
+        self.open_demo()
         self.p.get_by_role("navigation").get_by_text("Kế hoạch", exact=True).click()
         f = self.p.frame_locator(".planFrame")
         expect(f.locator("[data-sprint]")).to_have_count(5)

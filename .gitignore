@@ -44,3 +44,8 @@ studio/dist/
 .pytest_cache/
 .coverage
 !.env.example
+
+studio/.next/
+studio/out/
+studio/next-env.d.ts
+*.tsbuildinfo

@@ -196,6 +196,22 @@ class StudioTest(unittest.TestCase):
             403,
         )
 
+    def test_next_dev_origin_only_with_opt_in_on_cpu(self):
+        def post(origin="http://127.0.0.1:3000"):
+            return self.client.post(
+                "/api/jobs", headers={"Origin": origin, "Host": "127.0.0.1:8000"},
+                content=b"invalid",
+            ).status_code
+
+        with patch.dict(os.environ, STUDIO_NEXT_DEV="0"):
+            self.assertEqual(post(), 403)
+        with patch.dict(os.environ, STUDIO_NEXT_DEV="1"):
+            self.assertEqual(post(), 422)  # reached multipart validation
+            self.assertEqual(post("http://127.0.0.1:3001"), 403)
+            self.assertEqual(post("https://other.example"), 403)
+            with patch.object(service, "ENGINE", "comfy"):
+                self.assertEqual(post(), 403)
+
     def test_slot(self):
         service.slot.acquire()
         try:

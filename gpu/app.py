@@ -34,10 +34,12 @@ slot = threading.BoundedSemaphore(1)
 
 @app.middleware("http")
 async def local_guard(req, call_next):
+    # The local Next dev rewrite changes Host but preserves the browser Origin.
+    origins = {None, "http://" + req.headers.get("host", "")}
+    if ENGINE == "check" and os.getenv("STUDIO_NEXT_DEV") == "1":
+        origins.add("http://127.0.0.1:3000")
     if req.method != "GET" and (
-        req.headers.get("x-studio") != "1"
-        or req.headers.get("origin")
-        not in (None, "http://" + req.headers.get("host", ""))
+        req.headers.get("x-studio") != "1" or req.headers.get("origin") not in origins
     ):
         return JSONResponse({"detail": "Chỉ dùng Studio qua localhost."}, 403)
     length = req.headers.get("content-length", "0")

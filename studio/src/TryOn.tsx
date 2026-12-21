@@ -32,7 +32,7 @@ import {
   ArrowRight,
   Undo2,
 } from "lucide-react";
-import type { Conf } from "./main";
+import type { Conf } from "./Studio";
 
 type Asset = "video" | "matte" | "product";
 type Obj<T> = Partial<Record<Asset, T>>;

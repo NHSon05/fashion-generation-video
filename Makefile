@@ -7,6 +7,8 @@ MODEL ?= 1.3B
 .PHONY: help setup install-api install-ui build test check run gpu preflight require-dist
 
 help:
+	@echo 'make dev-api  API CPU cổng 8000 cho Next.js'
+	@echo 'make dev-ui   Next.js cổng 3000, dùng cùng make dev-api'
 	@echo 'make setup    Cài Python và Node, build Studio'
 	@echo 'make check    Build, chạy test CPU, kiểm tra workflow'
 	@echo 'make run      Mở Studio tại 127.0.0.1 ở chế độ kiểm tra'
@@ -35,7 +37,7 @@ require-dist:
 	@test -f studio/dist/index.html || (echo 'Chưa có UI. Chạy make setup hoặc make build.' && exit 1)
 
 run: require-dist
-	env -u COMFY_ROOT "$(PY)" -m uvicorn gpu.app:app --host 127.0.0.1 --port "$(PORT)" --workers 1
+	env -u COMFY_ROOT -u STUDIO_NEXT_DEV "$(PY)" -m uvicorn gpu.app:app --host 127.0.0.1 --port "$(PORT)" --workers 1
 
 preflight:
 	@test -n "$(COMFY_ROOT)" || (echo 'Cần COMFY_ROOT trỏ đến thư mục ComfyUI trên máy GPU.' && exit 1)
@@ -51,3 +53,10 @@ install-ui-test:
 
 test-ui: build
 	"$(PY)" qa/test_studio.py -v
+
+.PHONY: dev-api dev-ui
+dev-api:
+	env -u COMFY_ROOT STUDIO_NEXT_DEV=1 "$(PY)" -m uvicorn gpu.app:app --host 127.0.0.1 --port 8000 --workers 1
+
+dev-ui:
+	npm --prefix studio run dev

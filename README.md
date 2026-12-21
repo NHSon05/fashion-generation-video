@@ -4,13 +4,28 @@ Studio một người dùng, gồm trang thay trang phục trên video và trìn
 
 [Kiến trúc ban đầu](docs/architecture.md) · [Đặc tả MVP](specs/001-video-tryon/spec.md) · [Cấu hình T4](workflows/t4.studio.json)
 
+## Frontend Next.js
+
+Nhánh `feat/nextjs-studio` kế thừa giao diện và kiểm thử của `feat/ui-first-tdd`. Next.js 16 App Router dùng React 19, TypeScript và React Flow. `studio/src/app/layout.tsx` nạp CSS, `studio/src/app/page.tsx` mở `Studio.tsx` trong trình duyệt để truy cập video, canvas và localStorage. Ba tab dùng chung một cây trạng thái.
+
+`make build` chạy `next build`, xuất tệp tĩnh vào `studio/dist`. FastAPI phục vụ cả giao diện và `/api` ở cùng địa chỉ. Bản ZIP đã có sẵn thư mục này, máy chạy ứng dụng chỉ cần Python và FFmpeg. Mở Studio qua HTTP để nạp đúng các tệp `/_next/static`.
+
+### Sửa frontend trên Mac
+
+Sau `make setup PYTHON=python3.12`, mở hai terminal ở thư mục gốc.
+
+1. Chạy `make dev-api` để mở API CPU trên cổng 8000.
+2. Chạy `make dev-ui` rồi mở [Next.js trên cổng 3000](http://127.0.0.1:3000). Next.js chuyển tiếp các yêu cầu `/api` sang FastAPI. Dùng đúng địa chỉ 127.0.0.1 và hai cổng này để gửi tệp.
+
+Chỉ `make dev-api` cho phép nguồn trang web ở cổng 3000 gửi job qua proxy. `make run` và `make gpu` phục vụ trực tiếp bản build ở cổng 8000. Sau khi sửa mã, chạy lại `make build` trước khi dùng bản tĩnh.
+
 ## Bản phát triển UI và kế hoạch TDD
 
 Nhánh `feat/ui-first-tdd` tách từ `main` ở `7734a62`. Dùng tab **Kế hoạch** để xem 5 sprint, kiến trúc, lựa chọn model và quy trình TDD. Bấm vào tiêu đề từng task để xem ca thử, thay đổi tối thiểu, bước tái cấu trúc và tiêu chí nghiệm thu. Tiến độ duyệt lưu ở trình duyệt, có thể xuất CSV. Bảng bắt đầu ở 0/20 để người duyệt tự xác nhận, kể cả các chức năng đã có mã.
 
 - Bản HTML riêng có video mẫu. Chọn **Thử video váy hồng → Soi mask** và kéo thanh khung hình. Màu xanh là vùng sửa dự kiến. Thử đổi sang **Workflow** rồi quay lại để kiểm tra tham số.
 - Bản repo mở form trống. Nhập MP4, chuyển sang chế độ mask video ở phần vùng sửa, nạp MP4 mask cùng kích thước rồi bấm **Soi mask**. Việc xem ở trình duyệt lấy mẫu theo mốc thời gian 16 fps, có thể chênh một khung khi trình duyệt và FFmpeg giải mã nguồn có tốc độ khung hình biến đổi. Kiểm tra lại trên clip đã chuẩn hóa trước khi đánh giá GPU.
-- Kế hoạch hiện hành nằm ở `studio/src/plan.html`. Tài liệu `docs/plan.html` lưu phiên bản kế hoạch trước. Mốc đầu tiên dùng Wan 2.1 VACE 1.3B trong môi trường thử nghiệm. Chưa kiểm chứng VRAM hoặc chất lượng của pipeline này trên GPU thật.
+- Kế hoạch hiện hành nằm ở `studio/public/plan.html`. Tài liệu `docs/plan.html` lưu phiên bản kế hoạch trước. Mốc đầu tiên dùng Wan 2.1 VACE 1.3B trong môi trường thử nghiệm. Chưa kiểm chứng VRAM hoặc chất lượng của pipeline này trên GPU thật.
 
 ### Chạy test giao diện
 
@@ -22,11 +37,11 @@ make test-ui
 make check
 ```
 
-Test Playwright dùng Chromium, FFmpeg có bộ mã hóa libvpx-vp9 và video tổng hợp. Có thể đặt `CHROMIUM_PATH` nếu dùng trình duyệt riêng. CI mặc định chạy kiểm tra CPU. Việc ghép bộ test trình duyệt vào CI nằm ở T08.
+Test Playwright dùng Chromium, FFmpeg có bộ mã hóa libvpx-vp9 và video tổng hợp. Có thể đặt `CHROMIUM_PATH` nếu dùng trình duyệt riêng. CI chạy các test CPU và trình duyệt trên bản xuất Next.js. Test chạy FastAPI tạm trên loopback và không gửi job đến GPU.
 
 ### Bằng chứng TDD
 
-Ở commit `5a9c5f2` test tìm nút Soi mask và test tìm 5 sprint thất bại trên giao diện cũ. Test đổi tab giữ 9 frame đã đạt, đóng vai trò kiểm tra hồi quy. Commit `16bb1ca` thêm lớp phủ và tách phần giải mã, vẽ ra `MaskReview.tsx`. Bản kế tiếp thêm bảng sprint, xuất CSV và lưu checklist. Chạy `make test-ui` để xác nhận lại cả ba hành vi.
+Ở commit `5a9c5f2` test tìm nút Soi mask và test tìm 5 sprint thất bại trên giao diện cũ. Test đổi tab giữ 9 frame đã đạt, đóng vai trò kiểm tra hồi quy. Commit `16bb1ca` thêm lớp phủ và tách phần giải mã, vẽ ra `MaskReview.tsx`. Bản kế tiếp thêm bảng sprint, xuất CSV và lưu checklist. Commit `b91e338` thêm test kiểm tra tài nguyên Next.js, tải ảnh thật qua API CPU và nhận lại MP4. Chạy `make test-ui` để xác nhận cả bốn hành vi.
 
 ## Bắt đầu trên Mac
 
@@ -67,7 +82,6 @@ Màn hình mặc định là Thay đồ. Tab Workflow giữ lại trình dựng 
 - `make build` kiểm tra kiểu và build Studio. Sau khi sửa UI, chạy lại để FastAPI phục vụ bản mới.
 - `make test` chạy các kiểm thử CPU, có mô phỏng ComfyUI và lỗi hết VRAM. Một số ca lỗi in traceback có chủ ý. Kiểm tra kết luận cuối của unittest.
 - `make check` chạy build, kiểm thử và kiểm tra công cụ xử lý video cùng các workflow mẫu. GitHub Actions được cấu hình chạy cùng quy trình khi push hoặc mở pull request.
-- Để sửa UI với Vite, mở terminal thứ hai chạy `npm --prefix studio run dev` trong khi API chạy cổng 8000. Dùng địa chỉ 127.0.0.1 Vite cung cấp.
 - Thư mục `.local/jobs`, dữ liệu cá nhân và trọng số không được đóng gói. Notebook Colab là thí nghiệm riêng, chưa kết nối với Studio.
 
 ## 2. Dựng workflow

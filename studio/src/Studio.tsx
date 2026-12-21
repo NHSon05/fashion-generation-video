@@ -1,6 +1,6 @@
-import plan from "./plan.html?raw";
+"use client";
+
 import React, { useEffect, useState } from "react";
-import { createRoot } from "react-dom/client";
 import {
   ReactFlow,
   MiniMap,
@@ -53,10 +53,7 @@ import {
   Check,
   Files,
 } from "lucide-react";
-import "@xyflow/react/dist/style.css";
-import "./style.css";
 import { TryOn, sampleFromSheet } from "./TryOn";
-import "./tryon.css";
 
 const kinds = [
   "video",
@@ -657,7 +654,7 @@ const states: Record<string, string> = {
   failed: "Tác vụ lỗi",
   done: "Đã xong",
 };
-function App() {
+export default function Studio() {
   const [nodes, setNodes, onNodesChange] = useNodesState(initial.nodes),
     [edges, setEdges, onEdgesChange] = useEdgesState(initial.edges);
   const [cfg, setCfg] = useState<Conf>(initial.settings),
@@ -1182,7 +1179,7 @@ function App() {
         </div>
       </header>
       {tab === "plan" ? (
-        <iframe title="Kế hoạch dự án" className="planFrame" srcDoc={plan} />
+        <iframe title="Kế hoạch dự án" className="planFrame" src="/plan.html" />
       ) : tab === "flow" ? (
         <div className="editor">
           <div className="rail">
@@ -1592,4 +1589,3 @@ function App() {
     </div>
   );
 }
-createRoot(document.getElementById("root")!).render(<App />);

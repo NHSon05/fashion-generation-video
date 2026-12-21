@@ -20,3 +20,6 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: make install-api install-ui
       - run: make check
+      - run: .venv/bin/python -m pip install -r qa/requirements.txt
+      - run: .venv/bin/python -m playwright install --with-deps chromium
+      - run: .venv/bin/python qa/test_studio.py -v

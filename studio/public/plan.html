@@ -10,7 +10,7 @@ body{margin:0;background:#141519;color:#f1f3f8;font:14px/1.55 -apple-system,Blin
 <section class="page active" id="plan"><aside><div class="line"><strong>Tiến độ tự đánh dấu</strong><span id="count" class="mono"></span></div><div class="track"><i id="progress"></i></div><div id="sprints"></div><div class="message">Mỗi sprint gồm 4 ngày thực hiện và 1 ngày sửa lỗi, demo. Khả năng cấp GPU có thể làm thay đổi lịch. Chỉ đánh dấu sau khi đã kiểm tra tiêu chí nghiệm thu.</div></aside>
 <div><div id="title"></div><div id="cards"></div><div class="gate" id="gate"></div></div></section>
 <section class="page" id="arch">
-<h2>Hai giao diện, một hợp đồng xử lý</h2><p>Đối chiếu repo gốc ở commit 7734a62. Bản xem thử bổ sung Soi mask và bảng sprint.</p>
+<h2>Hai giao diện, một hợp đồng xử lý</h2><p>Next.js App Router xuất giao diện tĩnh. FastAPI phục vụ Studio và API cùng một địa chỉ.</p>
 <div class="stack">
 <div class="card"><strong>01 &nbsp; Trình duyệt</strong><h3>Thay đồ · Workflow</h3><p>Chọn ảnh sản phẩm, clip nguồn và vùng sửa. Hai tab cùng tạo Studio JSON v1.</p></div><i>→</i>
 <div class="card"><strong>02 &nbsp; FastAPI</strong><h3>Đồ thị · FFmpeg · Job</h3><p>Kiểm tra cổng, tệp, tỷ lệ và mask. Chế độ CPU chỉ trả clip nguồn đã chuẩn hóa.</p></div><i>→</i>
@@ -18,7 +18,7 @@ body{margin:0;background:#141519;color:#f1f3f8;font:14px/1.55 -apple-system,Blin
 </div>
 <div class="gate"><b>Quyết định triển khai</b>Một repo, một tiến trình API và một job tại một thời điểm. Trên máy thuê, đặt FastAPI và ComfyUI chung máy, chung ổ đĩa. Mac truy cập qua SSH. Notebook Colab chạy thí nghiệm riêng. Tách máy chỉ bằng việc đổi URL sẽ làm mất đường dẫn tệp.</div>
 <div class="list">
-<div><b>Web · React 19, TypeScript, Vite 7<small>studio/src/main.tsx · TryOn.tsx</small></b><span>React Flow cho node, biểu mẫu cho thao tác nhanh. Thư viện giữ tối đa 8 ảnh trong phiên, mỗi job chọn 1. Tách useWorkflow, useJob và upload sau khi có test trạng thái.</span></div>
+<div><b>Web · Next.js 16, React 19, TypeScript<small>studio/src/Studio.tsx · TryOn.tsx</small></b><span>React Flow cho node, biểu mẫu cho thao tác nhanh. Thư viện giữ tối đa 8 ảnh trong phiên, mỗi job chọn 1. Tách useWorkflow, useJob và upload sau khi có test trạng thái.</span></div>
 <div><b>API · Python 3.12, FastAPI, Pydantic 2<small>gpu/app.py · gpu/graph.py</small></b><span>POST /api/jobs nhận multipart gồm graph, video, product và matte nếu dùng mask MP4. Chặn graph sai bằng 422, máy bận bằng 409. Client chỉ gửi graph đã bỏ layout.</span></div>
 <div><b>Media · FFmpeg và ffprobe<small>gpu/media.py · gpu/app.py</small></b><span>Giữ tỷ lệ và thêm viền theo bội 16. Kiểm tra diện tích trắng ở từng khung. Vùng hợp lệ vẫn có thể lệch tay hoặc vạt áo. Đầu ra H.264 hiện không có tiếng. Ảnh tĩnh được lặp thành clip.</span></div>
 <div><b>Engine · HTTPX và ComfyUI<small>gpu/comfy.py · doctor.py · weights.py</small></b><span>Kiểm tra CUDA, node và ba tệp đã ghim SHA-256. POST /prompt rồi đọc lịch sử theo prompt_id. Khi ngắt kết nối cần đối soát trước khi gửi lại.</span></div>
@@ -39,11 +39,11 @@ body{margin:0;background:#141519;color:#f1f3f8;font:14px/1.55 -apple-system,Blin
 <div class="links"><a target="_blank" rel="noopener" href="https://github.com/ali-vilab/VACE">VACE chính thức ↗</a><a target="_blank" rel="noopener" href="https://huggingface.co/Wan-AI/Wan2.1-VACE-1.3B">Model card ↗</a><a target="_blank" rel="noopener" href="https://github.com/vivoCameraResearch/Magic-TryOn">Magic-TryOn ↗</a><a target="_blank" rel="noopener" href="https://research.google.com/colaboratory/faq.html">Hạn mức Colab ↗</a></div></section>
 <section class="page" id="tdd"><h2>Viết test trước khi sửa hành vi</h2><p>TDD cho thay đổi mới. Với chức năng đã có, viết test ghi nhận hành vi trước khi tách mã.</p>
 <div class="stack"><div class="card"><strong style="color:#ff9eab">01 · Red</strong><h3>Chứng minh lỗi</h3><p>Ví dụ, tìm nút Soi mask trên clip có mask. Xác nhận test thất bại vì thiếu nút, loại trừ lỗi cài môi trường.</p></div><i>→</i><div class="card"><strong style="color:#6bd9b1">02 · Green</strong><h3>Đủ để test qua</h3><p>Tô vùng trắng trên đúng khung video. Kiểm tra điểm trong, điểm ngoài, khung cuối và nút đóng.</p></div><i>→</i><div class="card"><strong>03 · Refactor</strong><h3>Giữ hành vi đã kiểm</h3><p>Tách phần vẽ và vòng đời video vào MaskReview.tsx. Chạy lại test UI, CPU và build TypeScript.</p></div></div>
-<div class="list"><div><b>UI · Playwright Python</b><span>Clip tổng hợp chạy không cần API. Kiểm tra lớp mask, đổi tab giữ thời lượng, đánh dấu task và xuất CSV. Chạy <code>make test-ui</code> sau khi cài trình duyệt và build.</span></div>
+<div class="list"><div><b>UI · Playwright Python</b><span>Playwright dùng bản xuất Next.js và FastAPI tạm trên CPU. Kiểm tra lớp mask, trạng thái giữa các tab, bảng sprint và tạo MP4. Chạy <code>make test-ui</code> sau khi cài trình duyệt và build.</span></div>
 <div><b>API và media · unittest</b><span>Chạy <code>make check</code>. Dùng TestClient, HTTPX MockTransport và video do FFmpeg tạo. Giả lập thiếu CUDA, sai trọng số, lỗi 409, OOM và lỗi lưu MP4 ở các ca phù hợp.</span></div>
 <div><b>GPU · Ngoài CI thường ngày</b><span>Kiểm tra metadata có thể tự động hóa. Duyệt bằng mắt trên clip mẫu để quyết định chất lượng trang phục. Không so từng pixel của video sinh bởi diffusion.</span></div>
 <div><b>Điều kiện hoàn thành task</b><span>Ghi lại test đỏ đúng nguyên nhân hoặc baseline của mã cũ, test xanh, thay đổi cấu trúc, kết quả chạy hồi quy và bằng chứng nghiệm thu. Nếu thiếu GPU thì ghi bị chặn.</span></div></div>
-<div class="gate"><b>Phạm vi bản xem thử</b>Mở Thay đồ → Thử video váy hồng → Soi mask. Màu xanh là vùng đề xuất sửa. Ảnh áo khoác là hình tham khảo. HTML kiểm tra giao diện cục bộ, không gửi job đến GPU.</div></section>
+<div class="gate"><b>Phạm vi bản xem thử</b>Trong Thay đồ, chọn video nguồn và nạp Video mask ở phần vùng sửa. Nhấn Soi mask để xem vùng tô xanh. Chế độ CPU kiểm tra đầu vào và trả clip nguồn đã chuẩn hóa.</div></section>
 <footer id="foot">Tiến độ lưu trong trình duyệt. Xuất CSV để giữ bản sao hoặc chuyển backlog sang công cụ quản lý công việc.</footer>
 </main>
 <script>
@@ -93,7 +93,7 @@ const sprints=[
     "Giữ dữ liệu khi đổi tab",
     1,
     "—",
-    "main.tsx · qa/test_studio.py",
+    "Studio.tsx · qa/test_studio.py",
     "Đặt 9 frame, chuyển Workflow rồi quay lại. Test phải bắt lỗi nếu UI trả về 17.",
     "Dùng một nguồn trạng thái cho form, node, prompt và trang phục đã chọn.",
     "Tách useWorkflow và phần tuần tự hóa JSON, bổ sung test hồi quy trước khi tách.",
