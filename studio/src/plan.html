@@ -1,89 +1,328 @@
-<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Fashion Video AI • Lộ trình triển khai GPU</title><style>
-:root{--fg:#152623;--muted:#51635e;--line:#d8dfda;--green:#096a51;--dark:#142723;--mint:#bcf5ac}*{box-sizing:border-box}body{margin:0;color:var(--fg);background:#f6f7f2;font:16px/1.62 -apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif}main,nav{max-width:1220px;margin:auto;padding:0 38px}nav,.bar,.tabs,.stat{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header{background:#fff;border-bottom:1px solid var(--line)}nav{min-height:68px;padding-block:12px}nav b{letter-spacing:-.4px;font-size:18px}nav b:before{content:'◈';background:var(--dark);color:var(--mint);padding:4px 7px;border-radius:8px;margin-right:9px}nav div{display:flex;gap:18px;flex-wrap:wrap}a{color:var(--green);text-underline-offset:3px}nav a{font-size:14px;color:#39534c;text-decoration:none}section{padding:36px 0;border-bottom:1px solid var(--line)}.k,small,code,th,.label{font:600 12px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:.045em}.k,small{color:var(--green)}h1,h2,h3{line-height:1.16;margin:10px 0;letter-spacing:-.038em}h1{font-size:clamp(37px,5vw,66px);line-height:1.06}h2{font-size:clamp(28px,3vw,40px)}h3{font-size:21px}p{margin:9px 0;color:var(--muted)}.hero{display:grid;grid-template-columns:.86fr 1.14fr;gap:30px;align-items:center;padding:45px 0 32px}.hero h1 span{color:var(--green)}.hero p{max-width:480px}.shot{background:#111516;border-radius:17px;padding:9px;border:1px solid #35443e;box-shadow:0 12px 28px #29382c1c}.shot img{width:100%;display:block;border-radius:11px}.shot a{color:var(--mint)}button{border:1px solid #c9d4cc;font:600 13px/1.4 inherit;cursor:pointer;padding:9px 14px;border-radius:8px;background:#fff;color:var(--fg)}.tabs{justify-content:flex-start;gap:6px;margin:18px 0}button.sel{background:var(--dark);color:var(--mint);border-color:var(--dark)}.label{color:#53685e;letter-spacing:0}.gap{margin-top:18px}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:22px}.duo{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:22px}article,.panel{background:white;padding:23px;border:1px solid var(--line);border-radius:15px}article p,.panel p,li,td{font-size:15px}.dark{background:var(--dark);color:white;border:none}.dark small,.dark h3,.dark a{color:var(--mint)}.dark p,.dark li{color:#d5e1dc}.call{padding:15px 20px;border-radius:12px;background:#e2efdf;margin-top:18px;font-size:15px}.call b{color:#134f37}.table{overflow:auto;border:1px solid var(--line);border-radius:13px;background:white;margin-top:18px}table{border-collapse:collapse;min-width:775px;width:100%;text-align:left}td,th{padding:14px 16px;vertical-align:top;border-bottom:1px solid #e2e8e3}th{background:#edf1eb;color:#445c54}tbody tr:last-child td{border:none}td:nth-child(1){min-width:158px;font-weight:600}tr.hot{background:#eef7ec}.mini{font-size:13px}.risk{color:#985131}.task{display:grid;grid-template-columns:28px minmax(0,1fr);align-items:start;gap:4px;border-bottom:1px solid var(--line);padding:12px 0}.task p{margin:3px 0}.task:last-child{border:0}input[type=checkbox]{accent-color:var(--green);width:18px;height:18px}.task:has(input:checked) b{color:var(--green)}.inputs{display:grid;grid-template-columns:1fr 1fr;gap:13px;margin-top:20px}label{font-size:14px}input[type=number]{background:#f5f7f4;border:1px solid #cdd9cf;border-radius:7px;display:block;width:100%;padding:10px;margin-top:5px;font:inherit;color:var(--fg)}.stat{padding:12px 0;border-bottom:1px solid #39514b}.stat b{color:var(--mint);font-size:22px}pre{overflow:auto;font:13px/1.65 ui-monospace,monospace;color:#ccf6bf;background:#152523;padding:16px;border-radius:9px}ul,ol{padding-left:19px}li{margin:6px 0}details{padding:14px 0;border-bottom:1px solid var(--line)}summary{cursor:pointer;font-weight:600}footer{padding:26px 0 55px;font-size:13px;color:var(--muted)}.status{display:inline-flex;gap:8px;align-items:center;font-size:12px;padding:7px 12px;border-radius:8px;background:#e6ece5}.status:before{content:'';border-radius:100%;width:7px;height:7px;background:var(--green)}dialog{max-width:95vw;max-height:96vh;padding:4px;border:0;background:#121c1a;color:white;border-radius:12px;cursor:zoom-out}dialog::backdrop{background:#000b}dialog img{max-width:90vw;max-height:87vh;display:block}.shot img{cursor:zoom-in}
-@media(max-width:870px){.hero,.duo,.grid{grid-template-columns:1fr}.hero{gap:15px}.grid{gap:10px}nav,main{padding-inline:20px}nav div{gap:10px}section{padding:26px 0}article,.panel{padding:17px}.stat b{font-size:19px}.hero{padding-top:26px}.table{font-size:13px}.duo>*{min-width:0}}
-@media print{nav,.tabs,button,dialog{display:none}.hero,.duo,.grid{display:block}article,table,pre,.panel{break-inside:avoid}body{background:white}.dark,.dark *{background:white!important;color:#162d26!important}td{font-size:11px}table{min-width:0}.shot{max-width:70%}details>*{display:block}*{print-color-adjust:exact}}
-@media screen{
-:root{--fg:#edf0f8;--muted:#b3bbca;--line:#353842;--green:#90baff;--dark:#20242c;--mint:#96dabc;color-scheme:dark}
-body{background:#16171b;font-size:15px}header{background:#1c1d21;border-color:var(--line)}
-nav{min-height:48px;align-items:center}nav a,nav b,summary,.call b,th,.dark b,h1 span{color:#a9caff}nav b:before{display:none}button,nav button{color:#c6dbff;background:#29364e;border:1px solid #3a5073;padding:7px 12px}
-article,.panel,.table,.dark{background:#212329;border:1px solid #373b45;border-radius:10px;box-shadow:none}article{padding:21px}
-input[type=number],pre,th{background:#16181d;border-color:var(--line);color:#c2d7fc}
-td,th,.stat{border-color:var(--line)}.hot,tr.hot,.call,.status{background:#202e45;color:#c8ddff;border-color:#39537c}
-h1{font-size:clamp(29px,3.6vw,48px);letter-spacing:-.04em;line-height:1.13;margin:16px 0}.hero{display:grid;grid-template-columns:1.2fr 1fr;gap:34px;padding:34px 0;align-items:center}.hero p{max-width:640px;font-size:16px}
-.hero .stat{font:14px/1.5 ui-monospace,monospace;gap:5px}.hero .stat b{font:600 15px/1.5 ui-monospace,monospace}.hero .stat:last-child{border:none}
-h2{font-size:28px;letter-spacing:-.03em}h3{font-size:18px}.task{border-color:#383c45;cursor:pointer}.task b{font-size:15px}.task p{font-size:14px}.dark p,.dark .mini,article p,p,.mini{color:#bdc5d3}.k,small,.dark small{color:#91baff}
-.grid,.duo{gap:16px}.grid>*,.duo>*{min-width:0}.call{border-radius:9px}.risk{color:#ffc687}code{overflow-wrap:anywhere;background:#1b1e27;color:#b3d0ff;padding:1px 4px}
-.section-link{display:inline-flex;color:#fff;background:#2868da;border-radius:7px;text-decoration:none;padding:8px 15px;font-weight:600;margin:5px 12px 5px 0}
-@media(max-width:870px){.hero{grid-template-columns:1fr;gap:12px}nav{padding-block:12px}h2{font-size:24px}.hero .stat b{font-size:13px}nav div{gap:7px 14px}nav b{display:none}}
-}
-@media print{pre{white-space:pre-wrap}table{table-layout:fixed}td{overflow-wrap:anywhere}article,table{break-inside:auto}tr,.task{break-inside:avoid}td,th{padding:6px}}
-</style></head><body>
-<header><nav><b>STUDIO 0.3</b><div><a href="#release">Lộ trình</a><a href="#host">Kiến trúc</a><a href="#compare">Model</a><a href="#budget">Chi phí</a><a href="#links">Nghiệm thu</a></div><button onclick="window.print()">In / PDF</button></nav></header>
-<main><section class="hero"><div><div class="k">01 &nbsp; / &nbsp; FASHION VIDEO AI &nbsp; · &nbsp; 21.12.2026</div>
-<h1>Thử váy trên video gốc<br><span>với Colab T4</span></h1>
-<p>Trên Mac, dựng workflow và kiểm tra vùng thay đồ. Khi Colab cấp T4, chạy một đoạn ngắn để xem quai váy, tay và nền có ổn định qua từng khung. Chỉ thuê GPU nếu đã xác định được giới hạn của bản 1.3B.</p>
-<a class="section-link" href="#release">Xem từng bước ↓</a><span class="status">Chưa đo VACE trên T4</span></div>
-<article><small>CẤU HÌNH THỬ ĐẦU TIÊN</small><div class="stat">Model<b>Wan2.1 VACE 1.3B</b></div><div class="stat">Kích thước mẫu<b>288 × 512 px</b></div><div class="stat">Thời lượng<b>17 khung · 16 fps</b></div><div class="stat">Steps / CFG / Seed<b>20 / 5 / 42</b></div><div class="stat">Tải về / đĩa trống<b>11,30 GB / 20 GB</b></div></article></section>
-<section id="host"><div class="k">02 &nbsp; / &nbsp; KIẾN TRÚC MỘT NGƯỜI DÙNG</div><h2>Từ form Thay đồ đến máy GPU riêng</h2><div class="call"><b>Thay đồ · Màn hình bắt đầu.</b> Kéo thả ảnh người mẫu hoặc MP4, thêm tối đa tám ảnh trang phục và chọn một ảnh cho mỗi lượt chạy. Prompt Enhancer bổ sung hướng dẫn bằng mẫu cục bộ. Nếu nhập ảnh tĩnh, Studio lặp ảnh để tạo clip đầu vào. Với video, dùng mask khớp từng khung hoặc chỉnh vùng sửa. Kiểm tra Preview và JSON trước khi chạy.</div><p>Trong HTML ngoại tuyến, ảnh áo khoác là minh họa trích từ ảnh giao diện đã cung cấp. Chọn mũi tên cạnh nút Kiểm tra workflow → Mẫu váy hồng · T4 để quay lại bài thử video. Chức năng tải URL cần liên kết HTTPS cho phép CORS. Tệp người dùng chỉ tồn tại trong phiên trình duyệt.</p><p>Hiện tại, mở <code>Wan-VACE-1.3B-T4-vay-hong.ipynb</code> trong Colab, chọn T4 và Run all. Notebook có sẵn ba tệp mẫu, tự chạy ComfyUI trong phiên rồi xuất ZIP. Bản HTML kiểm tra kết nối và thông số. Để lấy dữ liệu thử cho Studio, vào Workflow → Mẫu → Tải 3 tệp đầu vào mẫu trong HTML ngoại tuyến. Thay đổi trên canvas chưa tự chuyển sang notebook. Kiến trúc dưới đây dùng cho bản Studio chạy trên máy GPU riêng.</p>
-<div class="grid"><article><small>01 / MACBOOK</small><h3>Studio · React Flow</h3><p>Chọn MP4, ảnh trang phục, vùng sửa và mô tả. Kéo dây, xóa node hoặc tải lại mẫu JSON. Trình duyệt giữ sơ đồ và mã tác vụ. Tệp chọn từ máy chỉ được tải lên khi bấm chạy.</p></article>
-<article class="dark"><small>02 / GPU HOST · FASTAPI</small><h3>Kiểm tra và điều phối</h3><p>SSH chuyển tiếp cổng 8000. API kiểm tra kiểu cổng, thời lượng, từng khung mask, sau đó dùng FFmpeg giữ tỷ lệ và thêm viền. Từ chối job thứ hai khi máy đang bận.</p></article>
-<article><small>03 / GPU HOST · COMFYUI</small><h3>Wan VACE → MP4</h3><p>Kiểm tra node và model ở <code>/object_info</code>, gửi đồ thị đến <code>/prompt</code>, lấy kết quả theo <code>prompt_id</code>. Cắt latent tham chiếu, ghép vùng ngoài mask từ clip nguồn rồi trả MP4 và nhật ký.</p></article></div>
-<div class="call"><b>Quyết định cho MVP.</b> Chạy FastAPI và ComfyUI trên cùng máy. Không mở cổng ComfyUI ra Internet. Một SSH tunnel từ Mac đủ cho thử nghiệm. Khi cần nhiều người, mới tách API, hàng đợi bền vững, lưu trữ riêng với URL có thời hạn và tự dừng worker sau khi lưu kết quả.</div>
-<div class="duo"><article><small>TÍNH NĂNG A</small><h3>Dựng workflow bằng node</h3><p>Canvas toàn màn hình theo bố cục ComfyUI. Nhấp đúp nền để tìm node, kéo cổng màu để nối, chỉnh tham số tại node, hoàn tác bố cục và lưu JSON. Tám loại node, mỗi loại dùng một lần. Ba mẫu đi kèm cho phép cắt thử, thay đồ trong vùng cố định hoặc dùng video mask. Nhập và xuất JSON Studio v1. Bấm F để vừa màn hình, Ctrl / ⌘ + S để lưu và Ctrl / ⌘ + Z để hoàn tác thay đổi bố cục.</p><p><b>Giới hạn hiện tại.</b> Cổng nối có kiểu và danh sách node cho phép. Chưa nhập trực tiếp JSON giao diện ComfyUI hoặc thực thi node tùy ý từ máy khách.</p></article>
-<article><small>TÍNH NĂNG B</small><h3>Thay đúng trang phục trên clip</h3><p>Vùng hình chữ nhật dành cho cảnh ít di chuyển. Khi tay che hông hoặc người xoay, dùng mask đồng bộ từng khung. Mở rộng vùng từ vai tới gấu dự kiến, giữ vùng tóc và bàn tay ở ngoài mask.</p><p><b>Bước cần làm tiếp.</b> Tách trang phục tự động, theo dõi theo thời gian, chỉnh mask tại khung chính và xem trước. Lưu riêng mask, bản thô và bản ghép để biết lỗi đến từ model hay từ vùng thay.</p></article></div>
-</section>
-<section id="compare"><div class="k">03 &nbsp; / &nbsp; NGHIÊN CỨU MODEL</div><h2>Chọn model theo mục tiêu</h2><p>Bắt đầu bằng T4 miễn phí. Đánh giá khả năng thay trực tiếp trong video, độ trung thực của trang phục và giấy phép cho video quảng bá. Chưa có bài đo chung trên clip của bạn để xác định model đẹp nhất.</p>
-<div class="table"><table><thead><tr><th>Ứng viên</th><th>Cách dùng</th><th>Điểm dễ sai</th><th>Quyết định</th></tr></thead><tbody>
-<tr class="hot"><td><a target="_blank" rel="noopener" href="https://docs.comfy.org/tutorials/video/wan/vace">Wan 2.1 VACE</a><br>1.3B / 14B</td><td>Video + mask + ảnh tham chiếu + prompt. Có node ComfyUI gốc và trọng số Apache 2.0.</td><td>Model chỉnh sửa tổng quát có thể vẽ sai quai, gấu, logo hoặc tạo thay đổi vùng da bên trong mask.</td><td><b>Ưu tiên tích hợp.</b> Dùng 1.3B để thử trên T4. Cân nhắc 14B sau khi duyệt mask và so chi phí.</td></tr>
-<tr><td><a target="_blank" rel="noopener" href="https://github.com/vivoCameraResearch/Magic-TryOn">MagicTryOn</a><br>1.3B / 14B</td><td>Chuyên thay trang phục trên video. Dùng mask, biểu diễn người đã che trang phục và DensePose.</td><td>Trên clip mẫu, bản 1.3B còn tay áo nâu ở lượt A và tay áo trắng ở lượt B. Ca váy hồng cũ đã sai quai và chiều dài trong ảnh tĩnh. Không suy rộng thành kết quả video.</td><td><b>Mốc nghiên cứu.</b> CC BY-NC-SA 4.0. Cần quyền phù hợp trước khi dùng thương mại.</td></tr>
-<tr><td><a target="_blank" rel="noopener" href="https://github.com/Zheng-Chong/CatV2TON">CatV2TON</a></td><td>Giải pháp chuyên dụng tương đối nhẹ, xử lý ảnh và video. Dùng đo đối chiếu trên cùng dữ liệu.</td><td>Lượt thử váy hồng ghi nhận 308 giây và 11,38 GiB đỉnh trong log. Kiểm tra nhiễu và độ ổn định. Kết quả này chỉ áp dụng cho lần chạy CatV2TON đó.</td><td>Trọng số <a target="_blank" rel="noopener" href="https://huggingface.co/zhengchong/CatV2TON">CC BY-NC-ND 4.0</a>. Không chọn làm mặc định cho quảng cáo.</td></tr>
-<tr><td><a target="_blank" rel="noopener" href="https://arxiv.org/abs/2606.08514">OmniTryOn</a></td><td>Nhánh nghiên cứu thay nhiều món cùng lúc, giảm phụ thuộc mask ngoài.</td><td>Cần tái lập pipeline và kiểm tra mức giữ vật thể khi di chuyển. Có <a target="_blank" rel="noopener" href="https://huggingface.co/xcll/omnitryon_model/tree/main">checkpoint</a> nhưng thiếu mô tả giấy phép rõ ràng trên thẻ model đã xem.</td><td>Thử sau khi có bộ đánh giá và xác minh quyền sử dụng.</td></tr>
-<tr><td><a target="_blank" rel="noopener" href="https://huggingface.co/Qwen/Qwen-Image-Edit-2511">Qwen Edit 2511</a> + <a target="_blank" rel="noopener" href="https://huggingface.co/Wan-AI/Wan2.2-I2V-A14B">Wan 2.2 I2V</a></td><td>Tạo ảnh mặc đồ rồi sinh chuyển động mới.</td><td>Không ràng buộc chuyển động và góc máy theo từng khung nguồn như bài toán đang cần.</td><td>Tách thành mẫu làm video sản phẩm từ ảnh ở giai đoạn sau.</td></tr>
-</tbody></table></div>
-<div class="duo"><article><small>ĐỌC KẾT QUẢ ĐÚNG CÁCH</small><h3>Hai chỉ số cho hai kết luận</h3><p>Trong <a target="_blank" rel="noopener" href="https://arxiv.org/html/2505.21325v1">Bảng 2 của nhóm MagicTryOn</a>, trên ViViD ghép cặp, MagicTryOn đạt SSIM 0,8841 so với CatV2TON 0,8727 (cao hơn tốt hơn). CatV2TON đạt LPIPS 0,0639 so với MagicTryOn 0,0815 (thấp hơn tốt hơn).</p><p>Đây là số liệu của tác giả. Không dùng kết quả này để xếp VACE hay xác nhận sản phẩm cụ thể.</p></article>
-<article><small>KIỂM TRA KIỂU VÁY HỒNG</small><h3>Đúng màu mới là bước đầu</h3><p>Hai quai rộng, mép cổ nhô nhẹ ở giữa, đường may dọc, dáng chữ A, không lộ quần trắng. Dài tới giữa bắp chân là giả định cần đối chiếu với số đo thật. Khi đổi quần ngắn sang váy dài, vùng sửa phải bao phủ cả phần chân sẽ được váy che.</p><p>Loại clip nếu sai thiết kế dù mặt đẹp và chuyển động mượt.</p></article></div>
-</section>
-<section id="release"><div class="bar"><div><div class="k">04 &nbsp; / &nbsp; LỘ TRÌNH</div><h2>Lộ trình triển khai và tiêu chí chuyển bước</h2></div><span class="status" id="counter"></span></div>
-<div class="duo"><article id="tasks"></article>
-<div><article class="dark"><small>MAC · TRƯỚC KHI BẬT MÁY THUÊ</small><h3>Chạy mẫu đã đóng gói</h3><p>Python 3.11–3.12, FFmpeg có libx264, ffprobe. Giao diện đã build trong ZIP.</p><pre>cd fashion-video-ai
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-python -m unittest discover -s tests -v
-unset COMFY_ROOT
-python -m uvicorn gpu.app:app --host 127.0.0.1 --port 8000</pre><p>Mở http://127.0.0.1:8000. Chế độ kiểm tra trả clip gốc đã chuẩn hóa. README trong ZIP có lệnh tải model và kết nối SSH khi thuê máy.</p></article>
-<article class="gap"><small>QUYẾT ĐỊNH THUÊ GPU</small><h3>Chỉ trả tiền khi biết cần đo gì</h3><p><b>T4 · 1.3B.</b> Kiểm tra một lượt 17 khung. Nếu tràn VRAM, thử 9 khung. Nếu Colab hết hạn mức, tiếp tục kiểm tra mask trên Mac. Tệp tải xuống và VRAM đỉnh là hai đại lượng riêng.</p><p><b>14B · GPU thuê.</b> Chỉ so sánh nếu 1.3B vẫn vẽ sai chi tiết sau khi sửa mask. Đề xuất A100 80 GB để có dư bộ nhớ. Cần khoảng 41,67 GB tải xuống, dự phòng 60 GB đĩa trống. Đo lại hai model ở cùng kích thước trước khi tăng độ phân giải.</p><p class="mini">Dừng máy sau khi tải MP4 và record.json. Dừng tiến trình ComfyUI chưa giải phóng máy thuê.</p></article></div></div>
-<p class="mini">Tiến độ được lưu trong trình duyệt khi có hỗ trợ localStorage. Các mục đã chọn ban đầu chỉ ghi nhận phần mềm được kiểm tra trong môi trường phát triển.</p>
-</section>
-<section id="budget"><div class="k">05 &nbsp; / &nbsp; CHI PHÍ GPU</div><h2>Tính giá mỗi clip dùng được</h2>
-<div class="duo"><article><p>Điền đơn giá từ trang thuê tại thời điểm chạy. Tính cả thời gian khởi động, tải model, chạy hỏng và chờ khi máy còn tính phí. Giá trị mẫu bên dưới chỉ để minh họa. Với Colab miễn phí, đặt đơn giá và phụ phí bằng 0.</p>
-<div class="inputs"><label>Giá GPU (đ/giờ)<input type="number" id="price" value="30000" min="0"></label><label>Phút bị tính phí<input type="number" id="mins" value="40" min="0"></label><label>Phí lưu trữ và truyền (đ)<input type="number" id="extras" value="0" min="0"></label><label>Số clip đạt<input type="number" id="good" value="2" min="0"></label><label>Ngân sách đợt thử (đ)<input type="number" id="cap" value="100000" min="0"></label></div></article>
-<article class="dark"><div class="stat">Cả đợt<b id="total"></b></div><div class="stat">Mỗi clip đạt<b id="each"></b></div><div class="stat">Ngân sách còn<b id="left"></b></div><p id="adv" aria-live="polite"></p><p class="mini">Không tự động dừng máy. Với Runpod, dừng Pod giải phóng GPU nhưng volume disk còn có thể tính phí. Tải kết quả trước khi xóa máy hoặc ổ lưu trữ.</p></article></div></section>
-<section id="links"><div class="k">06 &nbsp; / &nbsp; ĐIỀU KIỆN NGHIỆM THU</div><h2>Chỉ duyệt sau khi xem video</h2>
-<p>Trong lượt T4, xem khung 0, 8, 16 và đoạn ngón tay che ngực. Loại nếu còn tay áo cũ, cổ áo, sai quai, nháy vải hoặc lệch mặt. Đoạn mẫu không thấy gấu váy, cần video toàn thân trước khi duyệt độ dài. Với vòng đánh giá đầy đủ, chạy 3 loại trang phục × 2 chuyển động × 2 seed cho mỗi ứng viên vào vòng cuối. Dùng cùng video, ảnh, mask và độ phân giải nếu model hỗ trợ. Lưu khác biệt về tiền xử lý, số bước và phiên bản. Xem toàn clip, sau đó xem chậm các khung 0, 12, 24, 36, 48 và khi tay đi qua thân.</p>
-<div class="grid"><article><h3>Sản phẩm</h3><p>Đúng quai, cổ, đường may, gấu, màu và họa tiết. Phân biệt lỗi vẽ của model với mép sót của mặt nạ khi ghép.</p></article><article><h3>Con người</h3><p>Nhận diện được mặt và tóc, tay giữ đúng vị trí, dáng đi và chuyển động vai đồng bộ video nguồn.</p></article><article><h3>Độ ổn định</h3><p>Nền không trôi, vải không nhấp nháy. Ghi từng lỗi, thời gian, VRAM đỉnh và giá. Ưu tiên tỉ lệ clip đạt rồi mới tối ưu giá.</p></article></div>
-<details open><summary>Nguồn kỹ thuật và giấy phép</summary><ul>
-<li><a target="_blank" rel="noopener" href="https://research.google.com/colaboratory/faq.html">Google Colab · Hạn mức</a> · <a target="_blank" rel="noopener" href="https://docs.comfy.org/built-in-nodes/WanVaceToVideo">Cổng WanVaceToVideo</a></li><li><a target="_blank" rel="noopener" href="https://docs.comfy.org/development/comfyui-server/comms_routes">ComfyUI Server API</a> · <a target="_blank" rel="noopener" href="https://docs.comfy.org/tutorials/video/wan/vace">VACE Inpainting</a> · <a target="_blank" rel="noopener" href="https://github.com/Comfy-Org/ComfyUI/blob/master/comfy_extras/nodes_wan.py">Mã node WanVaceToVideo</a>.</li>
-<li><a target="_blank" rel="noopener" href="https://huggingface.co/Wan-AI/Wan2.1-VACE-1.3B">VACE 1.3B</a> · <a target="_blank" rel="noopener" href="https://huggingface.co/Wan-AI/Wan2.1-VACE-14B">VACE 14B</a> · <a target="_blank" rel="noopener" href="https://huggingface.co/Comfy-Org/Wan-2.1/tree/d6258323e18f14c60d37899da97ca555f3118259/split_files">Trọng số đã chọn cho Studio</a>.</li>
-<li><a target="_blank" rel="noopener" href="https://github.com/vivoCameraResearch/Magic-TryOn">MagicTryOn</a> · <a target="_blank" rel="noopener" href="https://arxiv.org/abs/2501.11325">CatV2TON</a> · <a target="_blank" rel="noopener" href="https://huggingface.co/zhengchong/CatV2TON">Điều khoản checkpoint CatV2TON</a> · <a target="_blank" rel="noopener" href="https://github.com/xcltql666/OminTryOn">OmniTryOn</a>.</li>
-<li><a target="_blank" rel="noopener" href="https://docs.runpod.io/pods/manage-pods">Quản lý Pod và lưu trữ Runpod</a>. Những số tiền minh họa do người dùng tùy chỉnh, không phải báo giá của nhà cung cấp.</li></ul></details>
-<p class="mini">Trước khi làm quảng cáo, kiểm tra giấy phép của từng model, thư viện, phụ thuộc và quyền sử dụng hình ảnh của người mẫu, sản phẩm và video gốc. Dữ liệu thử chỉ gửi đến máy mà bạn chọn.</p></section>
-<footer>Fashion Video AI · Studio 0.3 &nbsp; / &nbsp; Giao tiếp ComfyUI được mô phỏng · Chưa có benchmark GPU</footer></main>
+<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Studio · Kế hoạch phát triển</title>
+<style>
+*{box-sizing:border-box} :root{color-scheme:dark;--line:#33363f;--muted:#a2a9b8;--blue:#8ab7ff;--green:#6bd9b1}
+body{margin:0;background:#141519;color:#f1f3f8;font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif}main{max-width:1270px;margin:auto;padding:28px 36px 56px}h1,h2,h3,p{margin:0}h1{font-size:clamp(22px,3vw,31px);letter-spacing:-.7px;font-weight:650}h2{font-size:21px;letter-spacing:-.4px}h3{font-size:16px}p,small,.muted{color:var(--muted)}small{font-size:12px}b,strong{font-weight:600}button,input{font:inherit;accent-color:#5087ff}button{cursor:pointer;background:transparent;border:0;color:inherit;padding:0}button:hover,a:hover{color:white}button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--blue);outline-offset:3px}a{color:var(--blue)}.mono,code{font:12px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;color:#a9caff;overflow-wrap:anywhere}.eyebrow{color:var(--blue);letter-spacing:1.5px;font-size:11px;font-weight:650;text-transform:uppercase;margin-bottom:5px}header,.line,.heading,.toolbar,.tabs,.step,.ch{display:flex;align-items:center;gap:14px}header,.line,.heading{justify-content:space-between}header{margin-bottom:22px}header p{margin-top:4px}.export{border:1px solid #434753;border-radius:7px;background:#232630;padding:8px 15px;white-space:nowrap;font-weight:550}.export:hover{background:#303746}nav{display:flex;gap:24px;border-bottom:1px solid var(--line);margin-bottom:22px}nav button{font-weight:550;color:var(--muted);padding:8px 1px 12px;border-bottom:2px solid transparent}nav .on{color:#b4ceff;border-color:#6595ff}#plan{display:grid;grid-template-columns:276px 1fr;gap:28px;align-items:start}aside{padding:0 6px 0 0}.track{margin:12px 0 18px;height:5px;border-radius:6px;background:#32353d;overflow:hidden}.track i{display:block;background:var(--green);height:100%}.step{border-radius:8px;padding:12px;width:100%;text-align:left;border:1px solid transparent;gap:12px}.step.on{border-color:#375984;background:#1e2c43}.step:hover{background:#252934}.step .num{font:13px monospace;color:#acb8ce}.step.on .num{color:#a8ccff}.step strong{display:block}.step small{display:block;margin-top:2px}.step i{font:12px monospace;color:#bac2d1;margin-left:auto}.message{border-top:1px solid var(--line);padding-top:15px;margin-top:15px;color:var(--muted);font-size:13px}.heading{align-items:start;margin-bottom:14px}.heading p{margin-top:5px}.pill{font:12px/1.5 ui-monospace,monospace;color:var(--green);white-space:nowrap;border:1px solid #2e554e;background:#182d2a;padding:5px 9px;border-radius:6px}.card,.task{border:1px solid var(--line);border-radius:9px;background:#1c1e24}.task{margin-bottom:10px;overflow:hidden}.ch{padding:0 16px;gap:10px}.ch input{width:17px;height:17px;cursor:pointer;flex-shrink:0;margin:0}.ch button{flex:1;display:flex;align-items:center;text-align:left;gap:12px;min-width:0;padding:16px 0}.ch strong{flex:1}.ch button:after{content:'⌄';color:#adb5c5;font-size:17px}.ch button[aria-expanded=true]:after{transform:rotate(180deg)}.ch input:checked+button strong{color:var(--green)}.detail{border-top:1px solid var(--line);margin:0 16px;padding:12px 0 17px}.detail>p{font-size:12px;margin-bottom:14px}.row{display:grid;grid-template-columns:100px 1fr;gap:10px;margin:8px 0;color:#d9dee8}.row b{font-size:13px}.row:nth-of-type(1) b{color:#ff9eab}.row:nth-of-type(2) b{color:var(--green)}.row:nth-of-type(3) b{color:var(--blue)}.row:last-child{border-top:1px dashed #393e49;padding-top:12px;margin:12px 0 0}.gate{margin-top:16px;padding:14px 16px;background:#1a2731;border-left:3px solid #68a3ed;border-radius:3px;color:#d3e4f7}.gate b{display:block;margin-bottom:3px}.card{padding:20px}.card p{margin-top:6px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:18px 0}.card h3{margin-bottom:8px}.stack{display:grid;grid-template-columns:1fr auto 1fr auto 1fr;align-items:center;gap:14px;padding:18px 0}.stack i{font-size:21px;color:var(--blue)}.stack .card{height:100%}.stack .card strong{color:var(--blue)}.list{margin:16px 0}.list>div{display:grid;grid-template-columns:1fr 2fr;gap:22px;padding:13px 4px;border-bottom:1px solid var(--line)}.list b{display:block}.list span{color:#bdc4d0}.list b small{display:block;font-weight:400}.big{font-size:23px;color:#e1ecff;font-weight:600}.links{margin:20px 0;display:flex;gap:18px;flex-wrap:wrap}.page{display:none}.page.active{display:block}.page:not(.active)#plan{display:none}footer{border-top:1px solid var(--line);padding-top:16px;margin-top:32px;color:var(--muted);font-size:12px}#sprints{display:grid;gap:3px}
+@media(max-width:880px){main{padding:20px 16px}#plan{grid-template-columns:1fr;gap:18px}#sprints{display:flex;overflow:auto}.step{width:auto;white-space:nowrap;gap:8px}.step i,.step small{display:none}.message{display:none}.stack{grid-template-columns:1fr}.stack i{display:none}aside{padding:0}.track{margin:6px 0 12px}.grid{grid-template-columns:1fr}nav{gap:16px;flex-wrap:wrap}.ch{padding:0 12px}.ch button{gap:8px}.row{grid-template-columns:80px 1fr}.list>div{grid-template-columns:1fr;gap:4px}.heading{display:block}.pill{display:inline-block;margin-top:8px}header{flex-wrap:wrap}.detail{margin:0 12px}.export{font-size:13px}.ch strong{font-size:13px}nav button{font-size:13px}.ch .mono{font-size:11px}}
+</style>
+<main>
+<header><div><div class="eyebrow">Studio 0.3 &nbsp; / &nbsp; MVP cá nhân</div><h1>Từ bản xem thử đến video thay đồ</h1><p>1 lập trình viên · 5 sprint × 5 ngày làm việc · 20 task và 5 ngày dự phòng</p></div><button class="export" id="export">Xuất CSV</button></header>
+<nav><button class="on" data-tab="plan">Sprint</button><button data-tab="arch">Kiến trúc</button><button data-tab="model">Model & GPU</button><button data-tab="tdd">TDD</button></nav>
+<section class="page active" id="plan"><aside><div class="line"><strong>Tiến độ tự đánh dấu</strong><span id="count" class="mono"></span></div><div class="track"><i id="progress"></i></div><div id="sprints"></div><div class="message">Mỗi sprint gồm 4 ngày thực hiện và 1 ngày sửa lỗi, demo. Khả năng cấp GPU có thể làm thay đổi lịch. Chỉ đánh dấu sau khi đã kiểm tra tiêu chí nghiệm thu.</div></aside>
+<div><div id="title"></div><div id="cards"></div><div class="gate" id="gate"></div></div></section>
+<section class="page" id="arch">
+<h2>Hai giao diện, một hợp đồng xử lý</h2><p>Đối chiếu repo gốc ở commit 7734a62. Bản xem thử bổ sung Soi mask và bảng sprint.</p>
+<div class="stack">
+<div class="card"><strong>01 &nbsp; Trình duyệt</strong><h3>Thay đồ · Workflow</h3><p>Chọn ảnh sản phẩm, clip nguồn và vùng sửa. Hai tab cùng tạo Studio JSON v1.</p></div><i>→</i>
+<div class="card"><strong>02 &nbsp; FastAPI</strong><h3>Đồ thị · FFmpeg · Job</h3><p>Kiểm tra cổng, tệp, tỷ lệ và mask. Chế độ CPU chỉ trả clip nguồn đã chuẩn hóa.</p></div><i>→</i>
+<div class="card"><strong>03 &nbsp; GPU Linux</strong><h3>ComfyUI · VACE</h3><p>Chạy đồ thị 18 node. API lấy MP4, khôi phục phần ngoài mask rồi trả video về trình duyệt.</p></div>
+</div>
+<div class="gate"><b>Quyết định triển khai</b>Một repo, một tiến trình API và một job tại một thời điểm. Trên máy thuê, đặt FastAPI và ComfyUI chung máy, chung ổ đĩa. Mac truy cập qua SSH. Notebook Colab chạy thí nghiệm riêng. Tách máy chỉ bằng việc đổi URL sẽ làm mất đường dẫn tệp.</div>
+<div class="list">
+<div><b>Web · React 19, TypeScript, Vite 7<small>studio/src/main.tsx · TryOn.tsx</small></b><span>React Flow cho node, biểu mẫu cho thao tác nhanh. Thư viện giữ tối đa 8 ảnh trong phiên, mỗi job chọn 1. Tách useWorkflow, useJob và upload sau khi có test trạng thái.</span></div>
+<div><b>API · Python 3.12, FastAPI, Pydantic 2<small>gpu/app.py · gpu/graph.py</small></b><span>POST /api/jobs nhận multipart gồm graph, video, product và matte nếu dùng mask MP4. Chặn graph sai bằng 422, máy bận bằng 409. Client chỉ gửi graph đã bỏ layout.</span></div>
+<div><b>Media · FFmpeg và ffprobe<small>gpu/media.py · gpu/app.py</small></b><span>Giữ tỷ lệ và thêm viền theo bội 16. Kiểm tra diện tích trắng ở từng khung. Vùng hợp lệ vẫn có thể lệch tay hoặc vạt áo. Đầu ra H.264 hiện không có tiếng. Ảnh tĩnh được lặp thành clip.</span></div>
+<div><b>Engine · HTTPX và ComfyUI<small>gpu/comfy.py · doctor.py · weights.py</small></b><span>Kiểm tra CUDA, node và ba tệp đã ghim SHA-256. POST /prompt rồi đọc lịch sử theo prompt_id. Khi ngắt kết nối cần đối soát trước khi gửi lại.</span></div>
+<div><b>Trạng thái · JSON và MP4<small>.local/jobs/{id}/</small></b><span>GET /api/jobs/{id} theo dõi job. Chỉ tải /video khi done. ai=true xác nhận nhánh AI. Khóa trong bộ nhớ không bảo vệ nhiều tiến trình. Chưa có tự khôi phục hay dọn dữ liệu.</span></div>
+<div><b>Khi mở rộng<small>Ngoài phạm vi 5 sprint</small></b><span>Khi cần nhiều người hoặc nhiều GPU, bổ sung xác thực, PostgreSQL lưu job, object storage với URL có hạn, hàng đợi và worker có quyền giữ job theo thời hạn. Không mở cổng API hoặc ComfyUI công khai.</span></div>
+</div></section>
+<section class="page" id="model"><h2>Chọn Wan 2.1 VACE 1.3B cho lượt đầu</h2><p>Repo đã biên dịch luồng nhận video, mask, ảnh tham chiếu và prompt. Mục tiêu là đo khả năng xử lý trước khi chọn model sản xuất.</p>
+<div class="grid"><div class="card"><div class="eyebrow">Mốc thử đầu · VACE 1.3B</div><div class="big">11,30 GB trên đĩa</div><p>Trọng số diffusion FP16, UMT5 FP8 và VAE. Tính theo kích thước ba tệp trong gpu/weights.json. Cần đo VRAM đỉnh của toàn pipeline trên thiết bị thực.</p></div>
+<div class="card"><div class="eyebrow">Phương án sau · VACE 14B</div><div class="big">41,67 GB trên đĩa</div><p>Chưa ưu tiên cho T4. Không dùng số 8,19 GB của bản T2V 1.3B để dự báo cho VACE. Dung lượng tải và bộ nhớ lúc suy luận là hai đại lượng khác nhau.</p></div></div>
+<div class="list">
+<div><b>Trước khi thuê · Sprint 1–3</b><span>Kiểm tra UI, 4 preset, mask và cơ chế gửi trùng bằng CPU. Chuẩn bị đủ video, mask, ảnh, mã nguồn và ngân sách. T4 trên Colab tùy thời điểm. Không giả định có GPU cố định.</span></div>
+<div><b>9 frame · 0,56 giây</b><span>Thử preset compact cho clip dọc 9:16 ở 288 × 512, 16 fps, 20 bước, seed 42. Kiểm tra prompt_id, ai=true, MP4, thời gian và VRAM. Dừng nếu lỗi hoặc OOM.</span></div>
+<div><b>17 frame · 1,06 giây</b><span>Cấu hình gốc của workflows/t4.studio.json. Giữ nguyên các biến còn lại. So sánh đường may, cổ áo, bàn tay và nền ở đầu, giữa và cuối.</span></div>
+<div><b>49 frame · 3,06 giây</b><span>Cần clip và mask riêng dài ít nhất 3,1 giây. Không nối lặp mẫu 17 frame. Chỉ thử kích thước standard sau khi kiểm tra được 49 frame compact.</span></div>
+<div><b>Đối chứng · Magic-TryOn 1.3B</b><span>Thử nếu VACE làm sai chi tiết trang phục khi mask đã tốt. Engine chuyên thử đồ cần chuẩn bị đầu vào riêng. Chưa có bộ tích hợp trong repo. So trên cùng nguồn, trang phục và thời điểm đánh giá.</span></div>
+</div>
+<div class="gate"><b>Tiêu chí duyệt đề xuất</b>Với mỗi clip, chấm đạt hoặc trượt cho kiểu dáng và màu, mặt và tay, chuyển động, nền, độ ổn định theo thời gian. Chỉ duyệt khi cả 5 nhóm đạt. Tính tổng chi phí phiên, lưu trữ và truyền tải chia cho số clip đạt. Nếu chưa có clip đạt, báo tổng chi thay vì chia cho 0. Tắt máy trên trang nhà cung cấp khi xong.</div>
+<div class="links"><a target="_blank" rel="noopener" href="https://github.com/ali-vilab/VACE">VACE chính thức ↗</a><a target="_blank" rel="noopener" href="https://huggingface.co/Wan-AI/Wan2.1-VACE-1.3B">Model card ↗</a><a target="_blank" rel="noopener" href="https://github.com/vivoCameraResearch/Magic-TryOn">Magic-TryOn ↗</a><a target="_blank" rel="noopener" href="https://research.google.com/colaboratory/faq.html">Hạn mức Colab ↗</a></div></section>
+<section class="page" id="tdd"><h2>Viết test trước khi sửa hành vi</h2><p>TDD cho thay đổi mới. Với chức năng đã có, viết test ghi nhận hành vi trước khi tách mã.</p>
+<div class="stack"><div class="card"><strong style="color:#ff9eab">01 · Red</strong><h3>Chứng minh lỗi</h3><p>Ví dụ, tìm nút Soi mask trên clip có mask. Xác nhận test thất bại vì thiếu nút, loại trừ lỗi cài môi trường.</p></div><i>→</i><div class="card"><strong style="color:#6bd9b1">02 · Green</strong><h3>Đủ để test qua</h3><p>Tô vùng trắng trên đúng khung video. Kiểm tra điểm trong, điểm ngoài, khung cuối và nút đóng.</p></div><i>→</i><div class="card"><strong>03 · Refactor</strong><h3>Giữ hành vi đã kiểm</h3><p>Tách phần vẽ và vòng đời video vào MaskReview.tsx. Chạy lại test UI, CPU và build TypeScript.</p></div></div>
+<div class="list"><div><b>UI · Playwright Python</b><span>Clip tổng hợp chạy không cần API. Kiểm tra lớp mask, đổi tab giữ thời lượng, đánh dấu task và xuất CSV. Chạy <code>make test-ui</code> sau khi cài trình duyệt và build.</span></div>
+<div><b>API và media · unittest</b><span>Chạy <code>make check</code>. Dùng TestClient, HTTPX MockTransport và video do FFmpeg tạo. Giả lập thiếu CUDA, sai trọng số, lỗi 409, OOM và lỗi lưu MP4 ở các ca phù hợp.</span></div>
+<div><b>GPU · Ngoài CI thường ngày</b><span>Kiểm tra metadata có thể tự động hóa. Duyệt bằng mắt trên clip mẫu để quyết định chất lượng trang phục. Không so từng pixel của video sinh bởi diffusion.</span></div>
+<div><b>Điều kiện hoàn thành task</b><span>Ghi lại test đỏ đúng nguyên nhân hoặc baseline của mã cũ, test xanh, thay đổi cấu trúc, kết quả chạy hồi quy và bằng chứng nghiệm thu. Nếu thiếu GPU thì ghi bị chặn.</span></div></div>
+<div class="gate"><b>Phạm vi bản xem thử</b>Mở Thay đồ → Thử video váy hồng → Soi mask. Màu xanh là vùng đề xuất sửa. Ảnh áo khoác là hình tham khảo. HTML kiểm tra giao diện cục bộ, không gửi job đến GPU.</div></section>
+<footer id="foot">Tiến độ lưu trong trình duyệt. Xuất CSV để giữ bản sao hoặc chuyển backlog sang công cụ quản lý công việc.</footer>
+</main>
 <script>
-document.querySelectorAll('a[href^="#"]').forEach(a=>a.addEventListener('click',e=>{const target=document.getElementById(a.getAttribute('href').slice(1));if(target){e.preventDefault();target.scrollIntoView({block:'start'})}}));
-const $=id=>document.getElementById(id);
-const rows=[
-['01 · Dựng workflow trên Mac','Hai giao diện dùng chung đồ thị, cổng có kiểu và bố cục JSON. Có mẫu video mask và vùng cố định.'],
-['02 · Kiểm tra đầu vào','Đã chuẩn bị đoạn 17 khung từ giây 1,375 sau cú cắt cảnh, ảnh váy và mask. Kiểm tra số khung, kích thước và vùng trắng.'],
-['03 · Chạy Colab T4 miễn phí','Mở notebook T4 riêng. Chọn 17 khung, 20 bước, seed 42. Ghi thời gian tải, thời gian chạy, bộ nhớ đỉnh nếu đo được và tình trạng lỗi. Tải ZIP trước khi ngắt phiên.'],
-['04 · Sửa lỗi ở khung cụ thể','So vai, tay, tóc và nền với nguồn. Sửa mask nếu còn sót áo. Kiểm tra tay che thân, ánh sáng và viền váy. Thử 30 bước chỉ sau khi đúng vùng.'],
-['05 · Kiểm tra clip dài hơn','Dùng video và mask mới, cùng kích thước và đủ 49 khung ở 16 fps, khoảng 3,06 giây. Dùng Studio hoặc mở rộng notebook, không kéo dài mẫu 17 khung.'],
-['06 · Tự động hóa mask','Thêm phân vùng trang phục và theo dõi qua thời gian. Dừng ngay khi mask rỗng hoặc mất pose với pipeline cần pose. Cho phép sửa một khung rồi kiểm tra lại.'],
-['07 · Đánh giá GPU thuê khi cần','Đặt giới hạn chi phí. Gửi một job qua SSH, đo bản 14B và đối chiếu với 1.3B. Tải kết quả rồi dừng máy. Có thể bỏ qua nếu 1.3B đã đạt.'],
-['08 · Chốt model và trải nghiệm','Đánh giá 12 clip mỗi ứng viên, lưu lý do loại và giá mỗi clip đạt. Bổ sung lịch sử nhiều job, hủy job, mở lại cấu hình và theo dõi theo node.']];
-let done=[0,1];try{const s=JSON.parse(localStorage.getItem('fva.roadmap2'));if(Array.isArray(s))done=s}catch{}
-function count(){$('counter').textContent=done.length+' / '+rows.length+' mốc hoàn tất'}
-rows.forEach(([name,desc],i)=>{const el=document.createElement('label');el.className='task';el.innerHTML='<input type="checkbox"><div><b>'+name+'</b><p>'+desc+'</p></div>';const cb=el.firstChild;cb.checked=done.includes(i);cb.onchange=()=>{done=cb.checked?[...done,i]:done.filter(j=>i!==j);count();try{localStorage.setItem('fva.roadmap2',JSON.stringify(done))}catch{}};$('tasks').append(el)});count()
-function calc(){const val=id=>Math.max(0,+$(id).value||0),money=v=>Math.round(v).toLocaleString('vi-VN')+' đ',spent=val('price')*val('mins')/60+val('extras'),n=Math.floor(val('good')),left=val('cap')-spent;$('total').textContent=money(spent);$('each').textContent=n?money(spent/n):'Chưa có clip đạt';$('left').textContent=money(left);$('adv').textContent=left<=0?'Đã chạm ngân sách. Lưu kết quả và kiểm tra máy thuê.':val('price')?'Với đơn giá này, còn khoảng '+Math.floor(left*60/val('price'))+' phút GPU nếu không phát sinh phí khác.':'Đơn giá GPU bằng 0. Kiểm tra phụ phí nếu có.'}
-document.querySelectorAll('input[type=number]').forEach(el=>el.oninput=calc);calc()
-</script></body></html>
+const sprints=[
+  [
+    "Duyệt giao diện",
+    "Chọn mẫu, xem mask và sửa cùng một workflow trên hai màn hình.",
+    "Duyệt trực tiếp trên desktop và điện thoại. Không gọi GPU.",
+    "Mac · UI"
+  ],
+  [
+    "Khóa hợp đồng CPU",
+    "Chạy được luồng từ trình duyệt đến MP4 trên máy phát triển.",
+    "Bốn preset hợp lệ. Tệp lỗi có lý do và frame cụ thể. Không có request đến ComfyUI.",
+    "Mac · API"
+  ],
+  [
+    "Một job, một lần gửi",
+    "Giảm nguy cơ gửi trùng khi chậm mạng hoặc khởi động lại API.",
+    "Thử ngắt kết nối có kiểm soát. Không phát sinh prompt thứ hai cho cùng yêu cầu.",
+    "Mac · Mock"
+  ],
+  [
+    "Thử VACE trên T4",
+    "Xác nhận đầu ra AI thật và đo tài nguyên trước khi tăng độ dài.",
+    "Có MP4 với ai=true, prompt_id và số đo thật, hoặc báo cáo lỗi tái hiện được. Nếu lỗi, dừng tăng tải.",
+    "GPU · Thử nghiệm"
+  ],
+  [
+    "Duyệt chất lượng",
+    "Xác định video có dùng giới thiệu sản phẩm được hay không.",
+    "Lưu bảng điểm và chi phí trên clip đạt. Quyết định giữ VACE, sửa mask hoặc thử Magic-TryOn.",
+    "GPU · Đánh giá"
+  ]
+], rows=[
+  [
+    "Kiểm tra bố cục và nhập liệu",
+    1,
+    "—",
+    "TryOn.tsx · qa/",
+    "Ở 390 px nút chạy bị che, hoặc tệp sai loại vẫn được chọn.",
+    "Tạo fixture ảnh và MP4. Kiểm tra drag & drop, xóa, đổi đồ và giới hạn 8 ảnh.",
+    "Dùng chung bộ kiểm tra loại và dung lượng tệp.",
+    "Không tràn ngang ở 390 và 1440 px. Ảnh thứ 9 bị từ chối. Chỉ một ảnh được gửi."
+  ],
+  [
+    "Giữ dữ liệu khi đổi tab",
+    1,
+    "—",
+    "main.tsx · qa/test_studio.py",
+    "Đặt 9 frame, chuyển Workflow rồi quay lại. Test phải bắt lỗi nếu UI trả về 17.",
+    "Dùng một nguồn trạng thái cho form, node, prompt và trang phục đã chọn.",
+    "Tách useWorkflow và phần tuần tự hóa JSON, bổ sung test hồi quy trước khi tách.",
+    "Giữ 9 frame, prompt, seed và trang phục sau khi đổi tab. Layout chỉ nằm trong JSON lưu."
+  ],
+  [
+    "Soi mask trên video",
+    1,
+    "—",
+    "MaskReview.tsx · qa/test_studio.py",
+    "Trên clip đen với mask chữ nhật trắng, thiếu nút Soi mask hoặc màu phủ ra ngoài vùng chọn.",
+    "Tô xanh vùng trắng tại cùng mốc nguồn và mask. Cho kéo thanh chọn khung.",
+    "Tách phần vẽ khỏi TryOn, hủy bộ lắng nghe khi đổi khung.",
+    "Điểm trong vùng đổi màu, ngoài vùng giữ nguyên. Chọn được khung 17 và đóng lớp phủ."
+  ],
+  [
+    "Duyệt trạng thái trước khi chạy",
+    1,
+    "01, 02, 03",
+    "TryOn.tsx · Playwright",
+    "Giả lập thiếu ảnh, đang gửi, lỗi 409, lỗi GPU và ai=false. Không được hiện Kết quả AI sai.",
+    "Tách rõ mẫu, nguồn, CPU, đang xử lý, lỗi và kết quả thật. Khóa nút khi chờ.",
+    "Gom trạng thái và nhãn thành hàm ánh xạ có test.",
+    "Duyệt một lượt bằng chuột và bàn phím. Mọi lỗi có cách xử lý. Không gọi GPU."
+  ],
+  [
+    "Đối chiếu schema Studio v1",
+    1,
+    "02",
+    "gpu/graph.py · workflows/",
+    "Cổng trùng, node rời, prompt rỗng hoặc model ngoài danh sách phải bị chặn.",
+    "Tạo bộ JSON đúng và sai dùng cho cả client và Pydantic.",
+    "Tách khai báo cổng và các fixture khỏi bộ biên dịch VACE.",
+    "4 preset qua được cả hai phía. JSON lạ trả 422 trước khi tạo job."
+  ],
+  [
+    "Kiểm tra clip và mask từng khung",
+    1.5,
+    "03, 05",
+    "gpu/media.py · tests/test_api.py",
+    "Video xoay sai hướng, mask trắng toàn bộ, lệch kích thước hoặc rỗng riêng khung giữa.",
+    "Dùng FFmpeg tạo dữ liệu giả dọc, ngang, xoay. Áp dụng cùng phép scale và pad.",
+    "Tách probe, chọn khoảng thời gian và kiểm tra diện tích thành hàm nhỏ.",
+    "Giữ tỷ lệ và đúng 16 fps. Ca lỗi chỉ rõ frame hoặc kích thước bị lệch."
+  ],
+  [
+    "Chạy xuyên suốt bằng CPU",
+    1,
+    "04, 06",
+    "gpu/app.py · qa/",
+    "Gửi tệp hợp lệ nhưng clip trả về thiếu frame, ai=true hoặc API liên lạc ComfyUI.",
+    "Chạy FastAPI tạm với STUDIO_DATA riêng. Dùng trình duyệt tải lên và tải lại MP4.",
+    "Tạo fixture dùng chung để khởi động API và dọn thư mục tạm.",
+    "Ảnh và MP4 đều cho kết quả ai=false. ffprobe xác nhận số frame và kích thước."
+  ],
+  [
+    "Tự động kiểm tra mỗi pull request",
+    0.5,
+    "07",
+    "Makefile · .github/workflows/",
+    "Cố ý làm sai một kiểm tra UI trên nhánh thử và quan sát bước CI thất bại.",
+    "Bổ sung Chromium cùng bộ test UI vào quy trình build và test CPU.",
+    "Tách lệnh cài trình duyệt khỏi lệnh chạy test. Giữ log ca lỗi.",
+    "Trên GitHub, một lần CI đỏ và một lần xanh sau sửa. Không dùng bí mật hay GPU."
+  ],
+  [
+    "Đóng gói giao tiếp engine",
+    1,
+    "05, 07",
+    "gpu/comfy.py · gpu/graph.py",
+    "Giả lập thiếu node, sai model hoặc SaveVideo đổi schema. Không gửi prompt khi không tương thích.",
+    "Tạo ranh giới check, submit, status và collect. Giữ nguyên compiler 18 node.",
+    "Tách mã HTTP khỏi kiểm tra kết quả. Dùng lại MockTransport.",
+    "Một bộ mẫu sinh đúng graph. Khi thiếu model, số POST bằng 0."
+  ],
+  [
+    "Chống gửi trùng",
+    1,
+    "09",
+    "gpu/app.py · studio/src/",
+    "Gửi hai lần cùng mã yêu cầu sau khi giao diện mất phản hồi.",
+    "Sinh request_id một lần cho mỗi lần bấm. Lưu ánh xạ mã, dấu vân tay đầu vào và job trước khi gửi.",
+    "Tách kho idempotency nhỏ trên đĩa cho một tiến trình. Khác nội dung thì báo xung đột.",
+    "Cùng mã và cùng nội dung trả lại một job. Khác nội dung trả 409. Chỉ có một POST /prompt."
+  ],
+  [
+    "Phục hồi khi mất kết nối",
+    1.5,
+    "10",
+    "gpu/app.py · gpu/comfy.py",
+    "Tắt API ngay sau khi engine nhận prompt, thử cả trường hợp chưa lưu prompt_id.",
+    "Lưu trạng thái đang gửi. Đối soát lịch sử và hàng đợi khi khởi động. Chưa rõ thì khóa gửi lại.",
+    "Tách state machine và phân biệt lỗi kết nối, lỗi media, OOM.",
+    "Khôi phục đúng MP4 nếu đã xong. Nếu chưa rõ thì hiển thị cần đối soát và không tự retry."
+  ],
+  [
+    "Sẵn sàng cho lần thuê đầu",
+    0.5,
+    "08, 11",
+    "gpu/doctor.py · gpu/weights.py",
+    "Kiểm tra khi thiếu CUDA, thiếu node, sai một byte hoặc chọn nhầm 14B.",
+    "Xác nhận preflight chỉ dùng GET. Chuẩn bị clip, mask và ảnh trên Mac trước.",
+    "Gom thông báo thành checklist đầu vào, engine và trọng số.",
+    "Chạy sạch make check và make test-ui. Đặt trần chi phí cho phiên. Chưa gửi job thật."
+  ],
+  [
+    "Đo lần khởi động GPU",
+    1,
+    "12",
+    "gpu/doctor.py · gpu/weights.json",
+    "Với cấu hình thiếu CUDA hoặc hash sai, chương trình vẫn cho phép render.",
+    "Trên máy GPU, ghi tên thiết bị, CUDA, commit ComfyUI, thời gian tải và SHA-256. Chạy preflight.",
+    "Lưu metadata theo phiên, tránh ghi khóa hoặc URL riêng.",
+    "Ba tệp khớp manifest. ComfyUI thấy đúng node. Nếu Colab không cấp GPU, ghi blocked."
+  ],
+  [
+    "Render thử 9 frame",
+    1,
+    "13",
+    "workflows/t4.studio.json · gpu/app.py",
+    "Đặt kiểm tra thất bại nếu thiếu prompt_id, ai=false hoặc sai thông số MP4.",
+    "Chạy 1.3B, compact, 9 frame, seed 42, 20 bước. Ghi cả thời gian chờ và VRAM đỉnh.",
+    "Tách phần kiểm định MP4 khỏi script đo hiệu năng.",
+    "Tải được MP4 9 frame ở 16 fps và đối chiếu được prompt. OOM thì dừng, lưu log."
+  ],
+  [
+    "Đo lại 17 frame",
+    1,
+    "14",
+    "workflows/t4.studio.json · record.json",
+    "Báo sai nếu đổi ngoài ý muốn seed, mask, nguồn, số bước hoặc model.",
+    "Giữ các tham số trên và chỉ tăng lên 17 frame. Phân biệt thời gian nạp và suy luận.",
+    "Gom nhật ký thành một dòng kết quả cho mỗi lần thử.",
+    "Video 17 frame tải được. Có VRAM đỉnh, thời gian và nhận xét về tay, mặt, màu."
+  ],
+  [
+    "Thử đoạn dài 49 frame",
+    1,
+    "15",
+    "gpu/media.py · workflows/",
+    "Từ chối clip 17 frame trước khi thuê tiếp. Không chấp nhận nối lặp để đủ độ dài.",
+    "Chuẩn bị clip và mask tương ứng dài ít nhất 3,1 giây. Thử 49 frame compact khi còn ngân sách.",
+    "Tách riêng biến thời lượng khỏi độ phân giải. Chưa tăng đồng thời hai biến.",
+    "Đủ 49 frame hoặc ghi rõ giới hạn đã đo. Sao lưu MP4, record và dừng máy sau phiên."
+  ],
+  [
+    "Chấm chất lượng mù theo clip",
+    1,
+    "15",
+    "docs/evaluation · dữ liệu riêng",
+    "Bộ chấm phải loại clip sai trang phục dù khuôn mặt đẹp.",
+    "Chuẩn bị 3 cảnh đứng yên, tay che và xoay người. Ẩn tên model khi chấm từng tiêu chí.",
+    "Dùng chung biểu mẫu chấm và mã clip thay tên người.",
+    "Mỗi cảnh có nhận xét về sản phẩm, người, chuyển động, nền và nhấp nháy."
+  ],
+  [
+    "Phân biệt lỗi mask với lỗi model",
+    1,
+    "17",
+    "MaskReview.tsx · gpu/media.py",
+    "Mask đủ diện tích nhưng lệch váy ở một khung. Kiểm tra diện tích vẫn cho qua.",
+    "So sánh 2 mask trên cùng clip, cùng seed. Đánh dấu khung sai tay, cổ áo hoặc gấu váy.",
+    "Tách danh sách frame cần duyệt khỏi kiểm tra kỹ thuật.",
+    "Lưu kết luận có thể tái hiện. Nếu đổi mask hết lỗi, ưu tiên cải thiện phân đoạn."
+  ],
+  [
+    "Đối chiếu Magic-TryOn 1.3B nếu cần",
+    1.5,
+    "18",
+    "Thí nghiệm riêng · chưa có adapter",
+    "Nếu VACE sai chi tiết lặp lại với mask tốt, cần mẫu đối chứng chuyên thử đồ.",
+    "Dùng cùng nguồn và ảnh sản phẩm. Chuẩn bị pose, mask theo yêu cầu engine. Ghi khác biệt cấu hình.",
+    "Dùng cùng định dạng báo cáo. Không đổi mặc định khi chưa đủ bằng chứng.",
+    "Có so sánh hợp lệ hoặc ghi rõ bỏ qua vì VACE đã đạt, thiếu GPU hay vượt ngân sách."
+  ],
+  [
+    "Chốt phạm vi MVP",
+    0.5,
+    "16, 17, 18, 19",
+    "docs/architecture.md · README.md",
+    "Đánh trượt nếu chỉ có clip mô phỏng, chưa đủ độ dài yêu cầu hoặc không có clip đạt.",
+    "Tính tổng chi phí kể cả lượt hỏng chia số clip đạt. Nếu mẫu số bằng 0, ghi chưa có clip đạt.",
+    "Lưu quyết định model, preset, giới hạn và hướng dẫn chạy lại.",
+    "Có quyết định phát hành thử, sửa mask hoặc đổi engine kèm bằng chứng và ngân sách."
+  ]
+], $=id=>document.getElementById(id), pad=n=>String(n).padStart(2,'0'), key='fashion.sprints.1';
+let active=0,done=new Set(),current;
+try{done=new Set(JSON.parse(localStorage.getItem(key)||'[]').filter(i=>Number.isInteger(i)&&i>=0&&i<rows.length))}catch{}
+const duration=x=>String(x).replace('.',',')+' ngày';
+function status(){
+ $('count').textContent=done.size+' / '+rows.length;
+ $('progress').style.width=done.size/rows.length*100+'%';
+ document.querySelectorAll('.step i').forEach((el,i)=>el.textContent=rows.slice(i*4,i*4+4).filter((_,j)=>done.has(i*4+j)).length+'/4');
+}
+function save(i,on){
+ on?done.add(i):done.delete(i);status();
+ try{localStorage.setItem(key,JSON.stringify([...done]))}catch{$('foot').textContent='Không thể lưu tiến độ trên trình duyệt này. Hãy xuất CSV trước khi đóng trang.'}
+}
+function draw(i){
+ active=i;
+ const [title,desc,gate,who]=sprints[i];
+ $('title').innerHTML='<div class="heading"><div><div class="eyebrow">Sprint '+pad(i+1)+' &nbsp; / &nbsp; 05</div><h2>'+title+'</h2><p>'+desc+'</p></div><span class="pill">'+who+'</span></div>';
+ $('gate').innerHTML='<b>Điều kiện kết thúc sprint</b>'+gate;
+ document.querySelectorAll('.step').forEach((el,j)=>{el.classList.toggle('on',j===i);el.setAttribute('aria-pressed',String(i===j))});
+ $('cards').replaceChildren();
+ rows.slice(i*4,i*4+4).forEach(([t,d,dep,file,r,g,f,accept],j)=>{
+  const n=i*4+j,id=pad(n+1),card=document.createElement('article');
+  card.className='task';
+  card.innerHTML='<div class="ch"><input aria-label="Hoàn thành '+id+'" type="checkbox" '+(done.has(n)?'checked':'')+'><button aria-expanded="'+(j===0)+'" aria-controls="info'+id+'"><span class="mono">T'+id+'</span><strong>'+t+'</strong><small>'+duration(d)+'</small></button></div><div class="detail" id="info'+id+'" '+(j===0?'':'hidden')+'><p><code>'+file+'</code> &nbsp; · &nbsp; Phụ thuộc '+dep+'</p>'+['Red','Green','Refactor','Nghiệm thu'].map((k,l)=>'<div class="row"><b>'+k+'</b><span>'+[r,g,f,accept][l]+'</span></div>').join('')+'</div>';
+  const btn=card.querySelector('button'), box=card.querySelector('.detail');
+  btn.onclick=()=>{box.hidden=!box.hidden;btn.setAttribute('aria-expanded',String(!box.hidden))};
+  card.querySelector('input').onchange=e=>save(n,e.target.checked);
+  $('cards').appendChild(card)
+ });
+ status()
+}
+sprints.forEach(([t,desc,gate,who],i)=>{
+ const b=document.createElement('button');b.className='step';b.dataset.sprint=i+1;
+ b.innerHTML='<span class="num">'+pad(i+1)+'</span><span><strong>'+t+'</strong><small>'+who+'</small></span><i></i>';
+ b.onclick=()=>draw(i);$('sprints').appendChild(b)
+});
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
+ document.querySelectorAll('nav button').forEach(k=>k.classList.toggle('on',k===b));
+ document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id===b.dataset.tab))
+});
+$('export').onclick=()=>{
+ const table=[['ID','Sprint','Task','Ngày công','Phụ thuộc','Module','Red','Green','Refactor','Nghiệm thu','Đã duyệt'],...rows.map((r,i)=>['T'+pad(i+1),1+Math.floor(i/4),...r,done.has(i)?'Có':'Chưa'])];
+ const csv=table.map(row=>row.map(x=>'"'+String(x).replaceAll('"','""')+'"').join(',')).join('\r\n');
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff',csv],{type:'text/csv;charset=utf-8'}));a.download='fashion-video-ai-backlog.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);
+};
+draw(0)
+</script></html>

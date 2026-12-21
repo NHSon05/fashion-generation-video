@@ -43,3 +43,11 @@ preflight:
 
 gpu: require-dist preflight
 	STUDIO_MODEL="$(MODEL)" COMFY_ROOT="$(COMFY_ROOT)" "$(PY)" -m uvicorn gpu.app:app --host 127.0.0.1 --port "$(PORT)" --workers 1
+
+.PHONY: install-ui-test test-ui
+install-ui-test:
+	"$(PY)" -m pip install -r qa/requirements.txt
+	"$(PY)" -m playwright install chromium
+
+test-ui: build
+	"$(PY)" qa/test_studio.py -v

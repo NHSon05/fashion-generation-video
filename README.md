@@ -4,6 +4,30 @@ Studio một người dùng, gồm trang thay trang phục trên video và trìn
 
 [Kiến trúc ban đầu](docs/architecture.md) · [Đặc tả MVP](specs/001-video-tryon/spec.md) · [Cấu hình T4](workflows/t4.studio.json)
 
+## Bản phát triển UI và kế hoạch TDD
+
+Nhánh `feat/ui-first-tdd` tách từ `main` ở `7734a62`. Dùng tab **Kế hoạch** để xem 5 sprint, kiến trúc, lựa chọn model và quy trình TDD. Bấm vào tiêu đề từng task để xem ca thử, thay đổi tối thiểu, bước tái cấu trúc và tiêu chí nghiệm thu. Tiến độ duyệt lưu ở trình duyệt, có thể xuất CSV. Bảng bắt đầu ở 0/20 để người duyệt tự xác nhận, kể cả các chức năng đã có mã.
+
+- Bản HTML riêng có video mẫu. Chọn **Thử video váy hồng → Soi mask** và kéo thanh khung hình. Màu xanh là vùng sửa dự kiến. Thử đổi sang **Workflow** rồi quay lại để kiểm tra tham số.
+- Bản repo mở form trống. Nhập MP4, chuyển sang chế độ mask video ở phần vùng sửa, nạp MP4 mask cùng kích thước rồi bấm **Soi mask**. Việc xem ở trình duyệt lấy mẫu theo mốc thời gian 16 fps, có thể chênh một khung khi trình duyệt và FFmpeg giải mã nguồn có tốc độ khung hình biến đổi. Kiểm tra lại trên clip đã chuẩn hóa trước khi đánh giá GPU.
+- Kế hoạch hiện hành nằm ở `studio/src/plan.html`. Tài liệu `docs/plan.html` lưu phiên bản kế hoạch trước. Mốc đầu tiên dùng Wan 2.1 VACE 1.3B trong môi trường thử nghiệm. Chưa kiểm chứng VRAM hoặc chất lượng của pipeline này trên GPU thật.
+
+### Chạy test giao diện
+
+Sau khi cài môi trường Python và Node bằng `make setup`, chạy
+
+```sh
+make install-ui-test
+make test-ui
+make check
+```
+
+Test Playwright dùng Chromium, FFmpeg có bộ mã hóa libvpx-vp9 và video tổng hợp. Có thể đặt `CHROMIUM_PATH` nếu dùng trình duyệt riêng. CI mặc định chạy kiểm tra CPU. Việc ghép bộ test trình duyệt vào CI nằm ở T08.
+
+### Bằng chứng TDD
+
+Ở commit `5a9c5f2` test tìm nút Soi mask và test tìm 5 sprint thất bại trên giao diện cũ. Test đổi tab giữ 9 frame đã đạt, đóng vai trò kiểm tra hồi quy. Commit `16bb1ca` thêm lớp phủ và tách phần giải mã, vẽ ra `MaskReview.tsx`. Bản kế tiếp thêm bảng sprint, xuất CSV và lưu checklist. Chạy `make test-ui` để xác nhận lại cả ba hành vi.
+
 ## Bắt đầu trên Mac
 
 Cần Make, Python 3.11 hoặc 3.12, FFmpeg có libx264 và ffprobe. Nếu dùng Homebrew, có thể cài bằng `brew install python@3.12 ffmpeg`. Chạy lệnh tại thư mục chứa Makefile. Nếu `python3` đã là 3.11 hoặc 3.12, có thể bỏ `PYTHON=python3.12`.
@@ -36,7 +60,7 @@ Mở [Studio trên máy này](http://127.0.0.1:8000). Lệnh `make run` luôn t�
 
 ## Trình dựng kiểu ComfyUI
 
-Màn hình mặc định là Thay đồ. Tab Workflow giữ lại trình dựng node. Mở tab Kế hoạch để xem lộ trình, điều kiện thuê máy và bảng chi phí. Chọn Thay đồ để chỉnh mask và xem dữ liệu. Nhấp đúp lên nền hoặc bấm Node để tìm trong thư viện. Chọn một node có sẵn để phóng tới nó. F để vừa màn hình, Ctrl / Cmd + Z hoàn tác thay đổi node và dây, Ctrl / Cmd + S lưu tệp JSON. Tệp Studio v1 không phải định dạng ComfyUI JSON. API biên dịch đồ thị hợp lệ thành các node xử lý trước khi gửi ComfyUI.
+Màn hình mặc định là Thay đồ. Tab Workflow giữ lại trình dựng node. Mở tab Kế hoạch để xem sprint, kiến trúc, điều kiện thuê GPU và cách áp dụng TDD. Chọn Thay đồ để chỉnh mask và xem dữ liệu. Nhấp đúp lên nền hoặc bấm Node để tìm trong thư viện. Chọn một node có sẵn để phóng tới nó. F để vừa màn hình, Ctrl / Cmd + Z hoàn tác thay đổi node và dây, Ctrl / Cmd + S lưu tệp JSON. Tệp Studio v1 không phải định dạng ComfyUI JSON. API biên dịch đồ thị hợp lệ thành các node xử lý trước khi gửi ComfyUI.
 
 ## 1. Phát triển và kiểm thử
 
