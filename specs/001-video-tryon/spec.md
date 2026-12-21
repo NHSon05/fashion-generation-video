@@ -1,0 +1,15 @@
+# 001 · Video try-on
+
+Là người làm video sản phẩm, tôi muốn đưa một video người thật cùng ảnh trang phục vào Studio, xác định vùng sửa và lấy MP4. Là người thử model, tôi muốn dùng lại cấu hình, prompt và seed trên máy GPU khác mà không chuyển trọng số qua Mac.
+
+## Tiêu chí
+
+1. Hai chế độ dùng chung đồ thị. JSON v1 ghi node, cổng, vị trí và cấu hình. Từ chối cổng sai kiểu, chu kỳ, cạnh trùng và node rời trước khi chạy. Tệp cá nhân và thông tin kết nối không nằm trong JSON.
+2. Chấp nhận ảnh người mẫu lặp thành clip hoặc MP4, ảnh JPG/PNG/WebP, vùng cố định hoặc MP4 mask. Kiểm tra 9/17/49 khung, mask rỗng, video ngang, video ngắn. Lỗi hạ tầng phải phân biệt với lỗi đầu vào.
+3. Kiểm tra local không nạp trọng số. Khi có máy GPU, gửi một API prompt tới ComfyUI, chỉ nhận kết quả của prompt_id tương ứng. Tải được video và cấu hình riêng.
+4. Điều kiện duyệt video AI gồm đúng thiết kế, mặt và tóc ổn định, giữ chuyển động, bàn tay không lẫn vào váy, nền ổn định và không nhấp nháy. Chưa đủ bằng chứng nếu chỉ có test phần mềm.
+5. Chưa hỗ trợ tài khoản đa người dùng, dựng hậu kỳ, lồng tiếng, arbitrary Comfy JSON hoặc huấn luyện.
+
+6. Thay đồ là màn hình chính. Tab Workflow mở trình dựng, với tham số và xem trước ngay trong node, dây có kiểu, thư viện tìm kiếm, hoàn tác bố cục và chuyển sang tab Thay đồ giữ nguyên dữ liệu. Tab Kế hoạch hiển thị tiến độ và ước tính chi phí.
+
+7. Biểu mẫu chọn một trong tối đa tám trang phục cho mỗi lần chạy. Hiện tách biệt ảnh tham khảo, nguồn, clip kiểm tra CPU và kết quả AI.

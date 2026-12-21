@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "nodes": [
+    "video",
+    "clip",
+    "product",
+    "zone",
+    "text",
+    "tryon",
+    "export"
+  ],
+  "edges": [
+    [
+      "video",
+      "clip",
+      "video"
+    ],
+    [
+      "clip",
+      "tryon",
+      "video"
+    ],
+    [
+      "product",
+      "tryon",
+      "product"
+    ],
+    [
+      "zone",
+      "tryon",
+      "mask"
+    ],
+    [
+      "text",
+      "tryon",
+      "prompt"
+    ],
+    [
+      "tryon",
+      "export",
+      "video"
+    ]
+  ],
+  "settings": {
+    "model": "1.3B",
+    "seed": 42,
+    "frames": 17,
+    "steps": 20,
+    "start": 0.0,
+    "roi": [
+      25,
+      20,
+      75,
+      82
+    ],
+    "prompt": "The person wears the exact garment from the reference photo. Preserve the original face, hands, motion, fit, fabric and background."
+  }
+}

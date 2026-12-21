@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "nodes": [
+    "video",
+    "clip",
+    "product",
+    "matte",
+    "text",
+    "tryon",
+    "export"
+  ],
+  "edges": [
+    [
+      "video",
+      "clip",
+      "video"
+    ],
+    [
+      "clip",
+      "tryon",
+      "video"
+    ],
+    [
+      "product",
+      "tryon",
+      "product"
+    ],
+    [
+      "matte",
+      "tryon",
+      "mask"
+    ],
+    [
+      "text",
+      "tryon",
+      "prompt"
+    ],
+    [
+      "tryon",
+      "export",
+      "video"
+    ]
+  ],
+  "settings": {
+    "model": "1.3B",
+    "seed": 42,
+    "frames": 17,
+    "steps": 20,
+    "start": 0.0,
+    "roi": [
+      25,
+      20,
+      75,
+      82
+    ],
+    "prompt": "The same woman in the same room wears the exact blush pink midi dress in the reference image. Two wide shoulder straps, a gently curved raised center neckline, sleeveless, fitted bodice with vertical princess seams, soft satin sheen, flared A-line skirt. Bare arms. Preserve her face, dark hair, fingers, pose, hand gestures, camera framing, lighting, background and existing captions throughout the shot. The fabric moves naturally with her body.",
+    "size": "compact"
+  }
+}
