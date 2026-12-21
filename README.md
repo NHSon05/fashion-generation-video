@@ -2,42 +2,49 @@
 
 Studio một người dùng, gồm trang thay trang phục trên video và trình dựng workflow kéo thả. Dùng cùng cấu hình cho cả hai trang. Tải kết quả qua trình duyệt. Không cần cài model lên Mac.
 
+[Kiến trúc ban đầu](docs/architecture.md) · [Đặc tả MVP](specs/001-video-tryon/spec.md) · [Cấu hình T4](workflows/t4.studio.json)
+
+## Bắt đầu trên Mac
+
+Cần Make, Python 3.11 hoặc 3.12, FFmpeg có libx264 và ffprobe. Nếu dùng Homebrew, có thể cài bằng `brew install python@3.12 ffmpeg`. Chạy lệnh tại thư mục chứa Makefile. Nếu `python3` đã là 3.11 hoặc 3.12, có thể bỏ `PYTHON=python3.12`.
+
+**Gói ZIP** có sẵn giao diện đã build và lịch sử Git. Giải nén rồi chạy
+
+```sh
+cd fashion-video-ai
+make install-api PYTHON=python3.12
+make run
+```
+
+**Phát triển từ Git** cần thêm Node.js 22.12+ hoặc 24 và npm. Trong thư mục dự án, chạy
+
+```sh
+make setup PYTHON=python3.12
+make check
+make run
+```
+
+Mở [Studio trên máy này](http://127.0.0.1:8000). Lệnh `make run` luôn tắt tích hợp ComfyUI cho phiên đó. Chọn clip có người đứng giữa, ảnh sản phẩm và vùng sửa rồi bấm **Kiểm tra workflow**. Kết quả CPU là clip nguồn đã chuẩn hóa. Chỉ chế độ GPU mới thay được trang phục.
+
 ## Thay đồ
 
 - Kéo thả ảnh PNG, JPG, WebP hoặc MP4 vào ô đầu tiên, hay dán URL HTTPS rồi nhấn Enter. Trình duyệt chỉ lấy tệp từ nguồn hỗ trợ CORS. Tối đa 15 MiB mỗi ảnh và 100 MiB mỗi MP4.
 - Add Item lưu tối đa tám ảnh trong phiên. Chọn một ảnh trước khi chạy. Prompt Enhancer áp dụng mẫu văn bản cục bộ, không gọi dịch vụ ngoài. Nếu bỏ trống, hệ thống sử dụng mô tả mặc định yêu cầu giữ người và nền.
 - Duration hỗ trợ 9, 17 hoặc 49 khung ở 16 fps. Ảnh tĩnh được lặp lại thành clip, không tự tạo chuyển động từ ảnh. Mở Thông số & vùng sửa để đặt mask hoặc thay đổi seed và số bước.
 - Form / JSON chỉnh workflow Studio v1. Preview / JSON phía phải cho xem tệp và thông tin tác vụ. Mỗi job tạo tối đa một MP4. Phần mềm chỉ hiện Generate khi đã chọn backend ComfyUI.
-- Trong HTML gửi riêng, ví dụ áo khoác lấy từ ảnh giao diện tham khảo. Mũi tên cạnh nút kiểm tra mở mẫu video váy hồng. ZIP mã nguồn mở form trống để tránh đưa ảnh cá nhân vào dự án.
+- Studio khởi động với biểu mẫu trống. Dùng ảnh và video bạn có quyền xử lý.
 
 ## Trình dựng kiểu ComfyUI
 
 Màn hình mặc định là Thay đồ. Tab Workflow giữ lại trình dựng node. Mở tab Kế hoạch để xem lộ trình, điều kiện thuê máy và bảng chi phí. Chọn Thay đồ để chỉnh mask và xem dữ liệu. Nhấp đúp lên nền hoặc bấm Node để tìm trong thư viện. Chọn một node có sẵn để phóng tới nó. F để vừa màn hình, Ctrl / Cmd + Z hoàn tác thay đổi node và dây, Ctrl / Cmd + S lưu tệp JSON. Tệp Studio v1 không phải định dạng ComfyUI JSON. API biên dịch đồ thị hợp lệ thành các node xử lý trước khi gửi ComfyUI.
 
-Bản ZIP không chứa dữ liệu cá nhân hoặc weights. Bản HTML xem thử được gửi riêng có nhúng video và ảnh váy. Mở Workflow → Mẫu → Tải 3 tệp đầu vào mẫu để lấy source.mp4, mask.mp4 và garment.png rồi chọn đúng ba tệp trong Studio. Notebook riêng Wan-VACE-1.3B-T4-vay-hong.ipynb thử cùng cấu hình mẫu và chưa tự đồng bộ với Studio. Chỉ bấm Generate hoặc Chạy GPU khi backend của Studio đã kết nối với máy của bạn. Kiểm tra bằng CPU không tạo trang phục.
+## 1. Phát triển và kiểm thử
 
-## 1. Chạy thử trên Mac trước khi thuê
-
-Cần Python 3.11 hoặc 3.12 và FFmpeg có libx264 cùng ffprobe. Bản ZIP đã có studio/dist. Nếu dùng repo không chứa dist, build giao diện như bên dưới. Có thể cài FFmpeg bằng `brew install ffmpeg` nếu dùng Homebrew.
-
-```sh
-cd fashion-video-ai
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-python -m unittest discover -s tests -v
-unset COMFY_ROOT
-python -m uvicorn gpu.app:app --host 127.0.0.1 --port 8000
-```
-
-Mở http://127.0.0.1:8000. Chọn clip MP4 có một người đứng giữa khung hình, ảnh sản phẩm, vùng thay đồ. Giữ 17 frame, chọn Kiểm tra workflow. Bản kiểm tra trả đoạn video gốc đã chuẩn hóa. Không nạp AI. Các test cố ý mô phỏng lỗi như OOM nên log có thể có traceback, hãy xem trạng thái từng test và dòng OK cuối. Để phát triển UI, dùng Node 22.12+ hoặc 24.
-
-```sh
-cd studio
-npm ci
-npm run build
-# Hoặc npm run dev khi API đang ở cổng 8000
-```
+- `make build` kiểm tra kiểu và build Studio. Sau khi sửa UI, chạy lại để FastAPI phục vụ bản mới.
+- `make test` chạy các kiểm thử CPU, có mô phỏng ComfyUI và lỗi hết VRAM. Một số ca lỗi in traceback có chủ ý. Kiểm tra kết luận cuối của unittest.
+- `make check` chạy build, kiểm thử và kiểm tra công cụ xử lý video cùng các workflow mẫu. GitHub Actions được cấu hình chạy cùng quy trình khi push hoặc mở pull request.
+- Để sửa UI với Vite, mở terminal thứ hai chạy `npm --prefix studio run dev` trong khi API chạy cổng 8000. Dùng địa chỉ 127.0.0.1 Vite cung cấp.
+- Thư mục `.local/jobs`, dữ liệu cá nhân và trọng số không được đóng gói. Notebook Colab là thí nghiệm riêng, chưa kết nối với Studio.
 
 ## 2. Dựng workflow
 
@@ -67,23 +74,22 @@ source .venv/bin/activate
 python -m pip install -r requirements.txt
 python -c "import torch; assert torch.cuda.is_available(); print(torch.cuda.get_device_name(0))"
 cd /workspace/fashion-video-ai
-python -m gpu.weights /workspace/ComfyUI --model 1.3B --fetch
+make install-api
+.venv/bin/python -m gpu.weights /workspace/ComfyUI --model 1.3B --fetch
 cd /workspace/ComfyUI
 python main.py --listen 127.0.0.1 --port 8188 --disable-auto-launch --disable-metadata
 ```
 
-Chạy `python -m gpu.weights /workspace/ComfyUI --model 1.3B` để chỉ xem danh sách tệp. Dùng `--verify` để xác minh SHA-256 trên đĩa. Đổi 1.3B thành 14B khi muốn tải bộ lớn rồi khởi động lại ComfyUI và chọn đúng model trong Studio. Tải bằng curl có tiếp tục .partial. Nếu sai checksum, kiểm tra tệp rồi di chuyển bản lỗi ra ngoài trước khi tải lại. Không cần tải model lên Git. Xem nguồn và mã băm đã ghim trong gpu/weights.json.
+Tại thư mục dự án, chạy `.venv/bin/python -m gpu.weights /workspace/ComfyUI --model 1.3B` để chỉ xem danh sách tệp. Dùng `--verify` để xác minh SHA-256 trên đĩa. Đổi 1.3B thành 14B khi muốn tải bộ lớn rồi khởi động lại ComfyUI và chọn đúng model trong Studio. Tải bằng curl có tiếp tục .partial. Nếu sai checksum, kiểm tra tệp rồi di chuyển bản lỗi ra ngoài trước khi tải lại. Không cần tải model lên Git. Xem nguồn và mã băm đã ghim trong gpu/weights.json.
 
 **Terminal GPU thứ hai.** Dùng một tiến trình API, chạy trên cùng máy, cùng hệ thống tệp với ComfyUI. Nếu chưa có studio/dist, build trước.
 
 ```sh
 cd /workspace/fashion-video-ai
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-export COMFY_ROOT=/workspace/ComfyUI
-python -m uvicorn gpu.app:app --host 127.0.0.1 --port 8000 --workers 1
+make gpu COMFY_ROOT=/workspace/ComfyUI MODEL=1.3B
 ```
+
+`make gpu` kiểm tra thư mục, CUDA, node cần dùng và SHA-256 của ba tệp trước khi mở API. Dùng `make preflight COMFY_ROOT=/workspace/ComfyUI MODEL=1.3B` nếu chỉ cần kiểm tra. Hai lệnh không gửi lệnh render. API do `make gpu` khởi động chỉ nhận tác vụ AI cho bản đã kiểm tra. Muốn đổi sang 14B, chuẩn bị bộ tương ứng rồi khởi động lại với `MODEL=14B`. Chọn cùng model trong giao diện.
 
 **Terminal trên Mac.** Thay thông tin bằng SSH TCP thực tế của máy thuê. Kiểm tra fingerprint SSH theo nhà cung cấp. Có thể dùng SSH config đã có. Không nhập khóa riêng vào web.
 

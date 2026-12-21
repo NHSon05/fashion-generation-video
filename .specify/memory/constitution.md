@@ -1,50 +1,23 @@
-# [PROJECT_NAME] Constitution
-<!-- Example: Spec Constitution, TaskFlow Constitution, etc. -->
+# Fashion Video AI · Nguyên tắc phát triển
 
-## Core Principles
+Bản dự thảo 0.1.0 · 21/12/2026
 
-### [PRINCIPLE_1_NAME]
-<!-- Example: I. Library-First -->
-[PRINCIPLE_1_DESCRIPTION]
-<!-- Example: Every feature starts as a standalone library; Libraries must be self-contained, independently testable, documented; Clear purpose required - no organizational-only libraries -->
+## I. Một workflow cho hai giao diện
 
-### [PRINCIPLE_2_NAME]
-<!-- Example: II. CLI Interface -->
-[PRINCIPLE_2_DESCRIPTION]
-<!-- Example: Every library exposes functionality via CLI; Text in/out protocol: stdin/args → stdout, errors → stderr; Support JSON + human-readable formats -->
+Thay đồ và Workflow cùng tạo đồ thị Studio có phiên bản. Kiểm tra kết nối và thông số ở backend trước khi gửi đến engine. Tách bố cục giao diện và tài sản người dùng khỏi dữ liệu thực thi.
 
-### [PRINCIPLE_3_NAME]
-<!-- Example: III. Test-First (NON-NEGOTIABLE) -->
-[PRINCIPLE_3_DESCRIPTION]
-<!-- Example: TDD mandatory: Tests written → User approved → Tests fail → Then implement; Red-Green-Refactor cycle strictly enforced -->
+## II. Kiểm thử trước khi thuê GPU
 
-### [PRINCIPLE_4_NAME]
-<!-- Example: IV. Integration Testing -->
-[PRINCIPLE_4_DESCRIPTION]
-<!-- Example: Focus areas requiring integration tests: New library contract tests, Contract changes, Inter-service communication, Shared schemas -->
+Mặc định chạy CPU. Giữ kiểm thử tự động độc lập với GPU, kết nối đám mây và trọng số thật. Phân biệt rõ clip nguồn, kết quả mô phỏng và video do model tạo. Ghi rõ điều kiện đo khi công bố chất lượng hoặc chi phí.
 
-### [PRINCIPLE_5_NAME]
-<!-- Example: V. Observability, VI. Versioning & Breaking Changes, VII. Simplicity -->
-[PRINCIPLE_5_DESCRIPTION]
-<!-- Example: Text I/O ensures debuggability; Structured logging required; Or: MAJOR.MINOR.BUILD format; Or: Start simple, YAGNI principles -->
+## III. Giữ nguyên phần ngoài trang phục
 
-## [SECTION_2_NAME]
-<!-- Example: Additional Constraints, Security Requirements, Performance Standards, etc. -->
+Giữ tỷ lệ ảnh, kiểm tra đồng bộ số frame và mask. Khi đánh giá kết quả, xem cả mặt, tóc, bàn tay, nền, diễn biến chuyển động và độ giống sản phẩm. Từ chối đầu vào lỗi và phân biệt với lỗi hạ tầng.
 
-[SECTION_2_CONTENT]
-<!-- Example: Technology stack requirements, compliance standards, deployment policies, etc. -->
+## IV. Theo dõi tác vụ và dữ liệu
 
-## [SECTION_3_NAME]
-<!-- Example: Development Workflow, Review Process, Quality Gates, etc. -->
+Không commit khóa, media cá nhân hoặc trọng số. Ghim phiên bản và SHA-256 cho từng trọng số. Theo dõi job và prompt của engine để tránh vô tình gửi lại một lượt tính phí. Giữ dịch vụ trong mạng riêng.
 
-[SECTION_3_CONTENT]
-<!-- Example: Code review requirements, testing gates, deployment approval process, etc. -->
+## V. Thay đổi có thể kiểm chứng
 
-## Governance
-<!-- Example: Constitution supersedes all other practices; Amendments require documentation, approval, migration plan -->
-
-[GOVERNANCE_RULES]
-<!-- Example: All PRs/reviews must verify compliance; Complexity must be justified; Use [GUIDANCE_FILE] for runtime development guidance -->
-
-**Version**: [CONSTITUTION_VERSION] | **Ratified**: [RATIFICATION_DATE] | **Last Amended**: [LAST_AMENDED_DATE]
-<!-- Example: Version: 2.1.1 | Ratified: 2025-06-13 | Last Amended: 2025-07-16 -->
+Khi thay đổi hợp đồng, cập nhật ví dụ workflow, tài liệu và kiểm thử tương ứng. Nếu thay đổi cách triển khai hoặc phạm vi người dùng, ghi lại quyết định và điều kiện áp dụng trong docs/architecture.md.
