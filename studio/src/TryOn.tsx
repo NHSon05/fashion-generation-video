@@ -1,3 +1,4 @@
+import { MaskReview } from "./MaskReview";
 import {
   useEffect,
   useState,
@@ -262,6 +263,11 @@ export function TryOn(p: Props) {
               : urls.video
                 ? "Đầu vào · chưa thay đồ"
                 : "Chưa có đầu vào";
+  const canReview = !!(has("matte") && urls.matte && urls.video && !image);
+  const reviewing = canReview && view === "mask";
+  useEffect(() => {
+    if (!canReview && view === "mask") setView("preview");
+  }, [canReview, view]);
   const editingPrompt = has("text");
   const currentJob =
     job?.status === "failed"
@@ -1031,14 +1037,14 @@ export function TryOn(p: Props) {
           </Icon>
           <Icon
             title="Tải xuống"
-            disabled={!visible && view !== "json"}
+            disabled={reviewing || (!visible && view !== "json")}
             click={downloadVisible}
           >
             <Download />
           </Icon>
           <Icon
             title="Mở riêng"
-            disabled={!visible || view === "json"}
+            disabled={reviewing || !visible || view === "json"}
             click={() => {
               if (!visible) return;
               if (visible.startsWith("data:")) {
@@ -1080,7 +1086,10 @@ export function TryOn(p: Props) {
             ))}
           </div>
         </div>
-        {view === "preview" ? (
+        {reviewing ? (
+          <MaskReview source={urls.video!} mask={urls.matte!}
+            start={has("clip") ? c.start : 0} frames={c.frames} />
+        ) : view !== "json" ? (
           <div className="t-stage">{displayMedia()}</div>
         ) : (
           <div className="t-json">
@@ -1101,9 +1110,17 @@ export function TryOn(p: Props) {
           </div>
         )}
         <footer>
-          <span>{label}</span>
+          <span>{reviewing ? "Xanh nhạt · Vùng sẽ sửa" : label}</span>
           <div className="t-flex" />
-          {(showSample || result || side !== "main") && (
+          {canReview && (
+            <button className="review-open" onClick={() => setView(reviewing ? "preview" : "mask")}>
+              {reviewing ? "Đóng lớp mask" : "Soi mask"}
+            </button>
+          )}
+          {p.standalone && showSample && !result && side === "main" && (
+            <button className="review-open" onClick={() => selectDemo(false)}>Thử video váy hồng</button>
+          )}
+          {!reviewing && (showSample || result || side !== "main") && (
             <button onClick={() => focus(side === "main" ? "source" : "main")}>
               {side === "main" ? "Xem nguồn" : "Về bản chính"}
             </button>

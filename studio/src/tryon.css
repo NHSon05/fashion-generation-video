@@ -889,3 +889,11 @@
 .t-status.running {
   white-space: normal;
 }
+.review { flex:1; min-height:0; display:flex; flex-direction:column; }
+.review-image { min-height:0; flex:1; display:grid; place-items:center; container-type:size; text-align:center; }
+.review-image canvas { width:100cqw; height:100cqh; object-fit:contain; }
+.review-scroll { display:flex; gap:14px; padding:16px 4px; font-variant-numeric:tabular-nums; color:#c3cfdf; align-items:center; }
+.review-scroll input { flex:1; min-width:32px; accent-color:#69dfff; }
+.t-right footer button.review-open { color:#a4d9ff; background:#1d3043; border:1px solid #33516c; border-radius:6px; }
+.t-right footer { flex-wrap:wrap; }
+@media (max-width:760px) { .t-right footer {padding:6px 0; gap:4px} .t-right footer button {padding:4px} .review-scroll{font-size:12px} }
