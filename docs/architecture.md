@@ -58,7 +58,7 @@ API nhận tối đa 220 MiB cho cả yêu cầu, 100 MiB cho nguồn, 15 MiB ch
 
 `queued → preparing → validated` là phần chung. Nhánh CPU đi thẳng đến `done`. Nhánh AI đi qua `submitting → rendering → done`. Lỗi trong quá trình xử lý dẫn đến `failed`. Chỉ xem là render AI thành công khi `status=done`, `ai=true` và MP4 tải được.
 
-API ghi `record.json` bằng cách thay tệp tạm trong `.local/jobs/{id}/`, có thể đổi thư mục gốc bằng `STUDIO_DATA`. Kết quả thành công lưu ở `result.mp4`. Chưa có tự dọn theo thời gian. Khi API dừng đột ngột, tệp tạm hoặc trạng thái dang dở có thể còn trên đĩa.
+API ghi `record.json` bằng cách thay tệp tạm trong `.local/jobs/{id}/`, có thể đổi thư mục gốc bằng `STUDIO_DATA`. Kết quả thành công lưu ở `result.mp4`. Chưa có tự dọn theo thời gian. Tệp trung gian nằm ở `work/` cho tới khi job kết thúc. Khi khởi động, API đối soát job dang dở và không bao giờ gửi lại prompt: job chưa tới ComfyUI chuyển `failed` để chạy lại; job đã gửi được tìm theo `prompt_id`, hoặc theo `client_id` trong hàng đợi và lịch sử, hoặc theo MP4 mang mã job trong `output/fashion`. Tìm thấy thì hoàn tất và trả MP4. Không chắc chắn thì `failed` với lỗi bắt đầu bằng "Cần đối soát". Mất kết nối khi đang chờ lịch sử không làm hỏng job, API tiếp tục hỏi tới hết 30 phút.
 
 ## 4. Đánh giá lựa chọn kỹ thuật
 

@@ -5,12 +5,14 @@ import subprocess
 import tempfile
 import time
 import unittest
+import uuid
 from pathlib import Path
 from unittest.mock import patch
 
+import httpx
 from fastapi.testclient import TestClient
 
-from gpu import app as service
+from gpu import app as service, media
 from gpu.graph import Graph, compile_vace
 from gpu.media import mp4
 
@@ -265,6 +267,119 @@ class StudioTest(unittest.TestCase):
         )
         self.assertEqual(r.status_code, 422, r.text)
         self.assertFalse((self.folder.parent / "etc.json").exists())
+
+    def crashed(self, status, **fields):
+        """Lay out a job as the API leaves it when killed mid-render."""
+        key = uuid.uuid4().hex
+        g = Graph(**fixture())
+        work = self.folder / key / "work"
+        work.mkdir(parents=True)
+        shutil.copyfile(self.folder / "test.mp4", work / "src")
+        shutil.copyfile(self.folder / "dress.png", work / "ref")
+        size = media.prepare(work, g)
+        job = dict(id=key, status=status, created=time.time(), engine="comfy",
+                   graph=g.model_dump(mode="json"), size=size, **fields)
+        service.save(self.folder / key, job)
+        return key
+
+    def recover(self, endpoint):
+        """Run startup recovery against a fake ComfyUI; return the final record and calls."""
+        fake = tempfile.TemporaryDirectory()
+        self.addCleanup(fake.cleanup)
+        self.comfy = Path(fake.name)
+        (self.comfy / "input").mkdir()
+        (self.comfy / "output/fashion").mkdir(parents=True)
+        calls = []
+        pause = time.sleep  # comfy's sleep is patched below; time.sleep is the same object
+
+        def logged(request):
+            calls.append(request.url.path)
+            return endpoint(request)
+
+        client = httpx.Client(transport=httpx.MockTransport(logged), base_url="http://127.0.0.1:8188")
+        with (
+            patch.dict(os.environ, {"COMFY_ROOT": fake.name}),
+            patch.object(service, "ENGINE", "comfy"),
+            patch.object(service.comfy.httpx, "Client", return_value=client),
+            patch.object(service.comfy.time, "sleep"),
+        ):
+            service.recover()
+            for _ in range(200):
+                jobs = [json.loads(p.read_text()) for p in self.folder.glob("*/record.json")]
+                if all(j["status"] in ["done", "failed"] for j in jobs):
+                    break
+                pause(0.05)
+        return calls
+
+    def output(self, key):
+        name = key + "_00001_.mp4"
+        shutil.copyfile(self.folder / key / "work/source.mp4", self.comfy / "output/fashion" / name)
+        return {"status": {"status_str": "success"},
+                "outputs": {"18": {"images": [{"filename": name, "subfolder": "fashion"}]}}}
+
+    def test_recover_finished_prompt_after_restart_and_dropped_poll(self):
+        key = self.crashed("rendering", prompt_id="a123")
+        drops = []
+
+        def endpoint(request):
+            if request.url.path == "/history/a123":
+                if not drops:
+                    drops.append(1)
+                    raise httpx.ConnectError("ComfyUI restarting")
+                return httpx.Response(200, json={"a123": self.output(key)})
+            raise AssertionError(request.url)
+
+        calls = self.recover(endpoint)
+        job = self.client.get("/api/jobs/" + key).json()
+        self.assertEqual(job["status"], "done", job)
+        self.assertIs(job["ai"], True)
+        self.assertNotIn("/prompt", calls)
+        self.assertEqual(self.client.get(f"/api/jobs/{key}/video").status_code, 200)
+        self.assertFalse((self.folder / key / "work").exists())
+
+    def test_recover_unsaved_prompt_id_by_client_id(self):
+        key = self.crashed("submitting")
+
+        def endpoint(request):
+            if request.url.path == "/queue":
+                return httpx.Response(200, json={"queue_running": [], "queue_pending": []})
+            if request.url.path == "/history":
+                rec = self.output(key)
+                rec["prompt"] = [0, "b456", {}, {"client_id": key}, ["18"]]
+                return httpx.Response(200, json={"b456": rec, "zzz": {"prompt": [1, "zzz", {}, {"client_id": "other"}, []]}})
+            if request.url.path == "/history/b456":
+                return httpx.Response(200, json={"b456": self.output(key)})
+            raise AssertionError(request.url)
+
+        calls = self.recover(endpoint)
+        job = self.client.get("/api/jobs/" + key).json()
+        self.assertEqual(job["status"], "done", job)
+        self.assertEqual(job["prompt_id"], "b456")
+        self.assertNotIn("/prompt", calls)
+
+    def test_recover_unknown_prompt_needs_reconcile(self):
+        key = self.crashed("submitting")
+
+        def endpoint(request):
+            if request.url.path == "/queue":
+                return httpx.Response(200, json={"queue_running": [], "queue_pending": []})
+            if request.url.path == "/history":
+                return httpx.Response(200, json={})
+            raise AssertionError(request.url)
+
+        calls = self.recover(endpoint)
+        job = self.client.get("/api/jobs/" + key).json()
+        self.assertEqual(job["status"], "failed", job)
+        self.assertIn("Cần đối soát", job["error"])
+        self.assertNotIn("/prompt", calls)
+
+    def test_recover_job_never_sent_to_engine(self):
+        key = self.crashed("validated")
+        calls = self.recover(lambda r: (_ for _ in ()).throw(AssertionError(r.url)))
+        job = self.client.get("/api/jobs/" + key).json()
+        self.assertEqual(job["status"], "failed", job)
+        self.assertIn("chạy lại", job["error"])
+        self.assertEqual(calls, [])
 
     def test_slot(self):
         service.slot.acquire()
