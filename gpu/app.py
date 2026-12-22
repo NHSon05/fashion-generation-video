@@ -13,13 +13,12 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
 
-import httpx
 from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import comfy, media
+from . import comfy, media, state
 from .graph import Graph
 
 @asynccontextmanager
@@ -83,9 +82,7 @@ def run(key, g, job, resume=False):
     t = d / "work"  # kept on disk so a restarted API can finish the job
 
     def report(status, **fields):
-        job.update(
-            fields, status=status, seconds=round(time.time() - job["created"], 2)
-        )
+        state.advance(job, status, **fields, seconds=round(time.time() - job["created"], 2))
         save(d, job)
 
     try:
@@ -138,15 +135,8 @@ def run(key, g, job, resume=False):
             report("done", ai=False)
     except Exception as e:
         traceback.print_exc()
-        if isinstance(e, httpx.HTTPError):
-            message = ("Cần đối soát: " if resume else "") + "Không kết nối được ComfyUI. Kiểm tra cổng 8188 và hàng đợi trước khi thử lại."
-        elif isinstance(e, (ValueError, RuntimeError)):
-            message = str(e)[:350]
-        elif isinstance(e, FileNotFoundError):
-            message = "Không tìm thấy tệp hoặc FFmpeg. Xem log worker."
-        else:
-            message = "Lỗi máy chạy. Xem log worker theo mã tác vụ."
-        report("failed", error=message)
+        kind, message = state.classify(e, resume)
+        report("failed", error=message, kind=kind)
     finally:
         shutil.rmtree(t, ignore_errors=True)
         slot.release()
@@ -156,18 +146,17 @@ def recover():
     """Settle jobs a killed API left unfinished. Never resend a prompt."""
     for rec in sorted(ROOT.glob("*/record.json")):
         job = json.loads(rec.read_text())
-        if job["status"] in ("done", "failed"):
+        verdict = state.on_restart(job["status"])
+        if verdict is None:
             continue
-        sent = job["status"] in ("submitting", "rendering")
-        if sent and ENGINE == "comfy" and slot.acquire(False):
+        if verdict == "resume" and ENGINE == "comfy" and slot.acquire(False):
             pool.submit(run, job["id"], Graph.model_validate(job["graph"]), job, True)
             continue
-        job.update(
-            status="failed",
-            error="Cần đối soát: tác vụ có thể đã gửi tới ComfyUI. Kiểm tra hàng đợi rồi mới chạy lại."
-            if sent
-            else "API khởi động lại trước khi gửi tới engine. Bấm chạy lại.",
-        )
+        if verdict == "resume":
+            fields = dict(kind="reconcile", error="Cần đối soát: tác vụ có thể đã gửi tới ComfyUI. Kiểm tra hàng đợi rồi mới chạy lại.")
+        else:
+            fields = dict(kind="restart", error="API khởi động lại trước khi gửi tới engine. Bấm chạy lại.")
+        state.advance(job, "failed", **fields)
         save(rec.parent, job)
 
 

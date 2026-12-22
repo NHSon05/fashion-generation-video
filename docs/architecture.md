@@ -40,6 +40,7 @@ flowchart TD
 | `gpu/graph.py` | Pydantic kiểm tra 8 loại node, cổng và tham số. Biên dịch sang đồ thị ComfyUI | Chỉ chấp nhận Studio v1. Không chạy Python, đường dẫn hay node tùy ý từ trình duyệt |
 | `gpu/media.py` | ffprobe đọc kích thước hiển thị, FFmpeg chọn đoạn, giữ tỷ lệ và thêm viền | Áp dụng cùng phép biến đổi cho nguồn và mask. Đầu ra H.264 chưa có âm thanh |
 | `gpu/comfy.py` | Kiểm tra node, chuyển tệp, gửi prompt, đọc lịch sử và xác thực đường dẫn kết quả | Giữ `job.id` và `prompt_id` riêng để đối soát khi đứt kết nối |
+| `gpu/state.py` | Bảng chuyển trạng thái job, quyết định khi API khởi động lại, phân loại lỗi `connection`, `media`, `oom`, `engine`, `reconcile`, `system` | Chuyển sai thứ tự là lỗi. Job `failed` có thêm trường `kind` |
 | `gpu/doctor.py`, `gpu/weights.py` | Kiểm tra môi trường và ba trọng số theo `gpu/weights.json` | Chỉ tải khi chủ động dùng `--fetch`. Kiểm tra trước khi chạy không đo VRAM đỉnh |
 | `workflows/`, `tests/`, `specs/` | Cấu hình chạy lại, kiểm thử, tiêu chí chấp nhận | Cố định seed, mốc bắt đầu, mask và đầu vào khi so hai model |
 

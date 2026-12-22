@@ -6,6 +6,7 @@ from pathlib import Path
 import httpx
 
 from .graph import compile_vace
+from .state import OutOfMemory, Reconcile
 
 
 LOADERS = (("7", "unet_name"), ("9", "clip_name"), ("10", "vae_name"))
@@ -98,7 +99,7 @@ def resume(d, key, pid, report):
     # ComfyUI forgets history on restart; the output file still names the job.
     done = sorted((root / "output" / "fashion").glob(key + "*.mp4"))
     if not done:
-        raise RuntimeError(
+        raise Reconcile(
             "Cần đối soát: ComfyUI không còn prompt hay MP4 của tác vụ này. "
             "Kiểm tra hàng đợi rồi mới chạy lại."
         )
@@ -125,12 +126,9 @@ def wait(api, root, d, key, pid):
             for p in staged(root, key):  # the prompt has finished with its inputs
                 p.unlink(missing_ok=True)
             if rec.get("status", {}).get("status_str") == "error":
-                reason = (
-                    "GPU thiếu VRAM"
-                    if "out of memory" in str(rec).lower()
-                    else "Lỗi chạy node ComfyUI"
-                )
-                raise RuntimeError(reason + ". Kiểm tra log theo prompt_id.")
+                if "out of memory" in str(rec).lower():
+                    raise OutOfMemory()
+                raise RuntimeError("Lỗi chạy node ComfyUI. Kiểm tra log theo prompt_id.")
             files = [
                 p
                 for group in rec.get("outputs", {}).get("18", {}).values()

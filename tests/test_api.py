@@ -173,14 +173,16 @@ class StudioTest(unittest.TestCase):
         with (
             patch.object(service, "ENGINE", "comfy"),
             patch.object(
-                service.comfy, "execute", side_effect=RuntimeError("GPU thiếu VRAM")
+                service.comfy, "execute", side_effect=service.state.OutOfMemory()
             ),
         ):
             _, j = self.send(fixture())
         self.assertIn("VRAM", j["error"])
+        self.assertEqual(j["kind"], "oom")
 
     def test_simulated_comfy(self):
-        def standin(d, *args):
+        def standin(d, g, key, size, report):
+            report("rendering", prompt_id="sim")
             shutil.copyfile(d / "source.mp4", d / "generated.mp4")
 
         with (
@@ -217,8 +219,9 @@ class StudioTest(unittest.TestCase):
     def test_same_request_id_returns_one_job(self):
         calls = []
 
-        def standin(d, *args):
+        def standin(d, g, key, size, report):
             calls.append(d)
+            report("rendering", prompt_id="sim")
             time.sleep(0.3)  # keep the first job busy while the retry arrives
             shutil.copyfile(d / "source.mp4", d / "generated.mp4")
 
