@@ -212,6 +212,60 @@ class StudioTest(unittest.TestCase):
             with patch.object(service, "ENGINE", "comfy"):
                 self.assertEqual(post(), 403)
 
+    def test_same_request_id_returns_one_job(self):
+        calls = []
+
+        def standin(d, *args):
+            calls.append(d)
+            time.sleep(0.3)  # keep the first job busy while the retry arrives
+            shutil.copyfile(d / "source.mp4", d / "generated.mp4")
+
+        rid = "6f1c2d4e-0000-4000-8000-000000000001"
+        files = {
+            "video": ("test.mp4", (self.folder / "test.mp4").read_bytes()),
+            "product": ("garment.png", (self.folder / "dress.png").read_bytes()),
+        }
+
+        def post(g, f=files):
+            return self.client.post(
+                "/api/jobs", data={"graph": json.dumps(g)}, files=f,
+                headers={"X-Request-Id": rid},
+            )
+
+        with (
+            patch.object(service, "ENGINE", "comfy"),
+            patch.object(service.comfy, "execute", standin),
+        ):
+            first = post(fixture())
+            retry = post(fixture())
+            self.assertEqual(first.status_code, 202, first.text)
+            self.assertEqual(retry.status_code, 202, retry.text)
+            self.assertEqual(retry.json()["id"], first.json()["id"])
+            other = fixture()
+            other["settings"]["seed"] = 7
+            self.assertEqual(post(other).status_code, 409)
+            swapped = dict(files, product=("garment.png", (self.folder / "test.mp4").read_bytes()))
+            self.assertEqual(post(fixture(), swapped).status_code, 409)
+            path = "/api/jobs/" + first.json()["id"]
+            for _ in range(200):
+                if self.client.get(path).json()["status"] in ["done", "failed"]:
+                    break
+                time.sleep(0.07)
+            self.assertEqual(post(fixture()).json()["id"], first.json()["id"])
+        self.assertEqual(len(calls), 1)
+
+    def test_bad_request_id(self):
+        r = self.client.post(
+            "/api/jobs", data={"graph": json.dumps(fixture())},
+            files={
+                "video": ("test.mp4", (self.folder / "test.mp4").read_bytes()),
+                "product": ("garment.png", (self.folder / "dress.png").read_bytes()),
+            },
+            headers={"X-Request-Id": "../../etc"},
+        )
+        self.assertEqual(r.status_code, 422, r.text)
+        self.assertFalse((self.folder.parent / "etc.json").exists())
+
     def test_slot(self):
         service.slot.acquire()
         try:

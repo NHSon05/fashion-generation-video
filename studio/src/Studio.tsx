@@ -870,12 +870,19 @@ export default function Studio() {
     body.set("graph", JSON.stringify(graph));
     for (const [k, v] of Object.entries(files)) if (has(k) && v) body.set(k, v);
     setJob({ id: "", status: "sending" });
+    // One id per click: a resend after a lost response gets the same job back.
+    const headers = { "X-Studio": "1", "X-Request-Id": crypto.randomUUID() };
+    const send = async (tries: number): Promise<Response> => {
+      try {
+        return await fetch("/api/jobs", { method: "POST", headers, body });
+      } catch (e) {
+        if (tries <= 1) throw e;
+        await new Promise((ok) => setTimeout(ok, 1500));
+        return send(tries - 1);
+      }
+    };
     try {
-      const res = await fetch("/api/jobs", {
-          method: "POST",
-          headers: { "X-Studio": "1" },
-          body,
-        }),
+      const res = await send(3),
         j = await res.json();
       if (!res.ok)
         throw Error(

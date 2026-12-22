@@ -210,6 +210,24 @@ class StudioUI(unittest.TestCase):
         self.p.route("**/api/jobs/fake/video", lambda r: r.fulfill(
             status=200, content_type="video/mp4", body=b""))
 
+    def test_resend_after_network_drop_reuses_request_id(self):
+        page = self.p
+        run = self.ready()
+        seen = []
+
+        def drop_first(route):
+            seen.append(route.request.headers.get("x-request-id"))
+            route.abort() if len(seen) == 1 else route.continue_()
+
+        page.route("**/api/jobs", drop_first)
+        with page.expect_response(lambda r: r.url.endswith("/api/jobs")) as sent:
+            run.click()
+        self.assertEqual(sent.value.status, 202)
+        self.assertEqual(len(seen), 2)
+        self.assertTrue(seen[0])
+        self.assertEqual(seen[0], seen[1])
+        expect(page.locator(".t-right footer")).to_contain_text("Clip kiểm tra", timeout=25000)
+
     def test_states_missing_input(self):
         page = self.p
         page.goto(self.url)

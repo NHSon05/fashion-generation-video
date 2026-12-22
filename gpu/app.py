@@ -1,5 +1,6 @@
 """Single-user Studio, one ASGI process per worker. Bind to loopback only."""
 
+import hashlib
 import json
 import os
 import shutil
@@ -13,7 +14,7 @@ from pathlib import Path
 from typing import Annotated
 
 import httpx
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -30,6 +31,8 @@ ROOT.mkdir(parents=True, exist_ok=True)
 ENGINE = "comfy" if os.getenv("COMFY_ROOT") else "check"
 pool = ThreadPoolExecutor(max_workers=1)
 slot = threading.BoundedSemaphore(1)
+# shortcut: in-memory lock guards request claims for one API process only; use a DB row lock for several.
+claims = threading.Lock()
 
 
 @app.middleware("http")
@@ -56,6 +59,17 @@ def save(d, data):
     temp = d / "record.tmp"
     temp.write_text(json.dumps(data, ensure_ascii=False, indent=2))
     temp.replace(d / "record.json")
+
+
+def fingerprint(g, files):
+    h = hashlib.sha256(g.model_dump_json().encode())
+    for f in files:
+        h.update(b"\0")
+        if f is not None:
+            for chunk in iter(lambda: f.file.read(1 << 20), b""):
+                h.update(chunk)
+            f.file.seek(0)
+    return h.hexdigest()
 
 
 def run(key, g, job):
@@ -139,14 +153,28 @@ def submit(
     video: Annotated[UploadFile, File()],
     product: UploadFile | None = None,
     matte: UploadFile | None = None,
+    x_request_id: Annotated[str | None, Header()] = None,
 ):
     try:
         g = Graph.model_validate_json(graph).validate_links()
+        claim = x_request_id and ROOT / "requests" / (uuid.UUID(x_request_id).hex + ".json")
     except ValueError as exc:
         raise HTTPException(422, str(exc)[:260]) from None
     checked = os.getenv("STUDIO_MODEL")
     if ENGINE == "comfy" and "tryon" in g.nodes and checked and g.settings.model != checked:
         raise HTTPException(422, f"Máy này đã kiểm tra VACE {checked}. Chọn {checked} hoặc khởi động lại với MODEL phù hợp.")
+    with claims:
+        return start(g, video, product, matte, claim)
+
+
+def start(g, video, product, matte, claim):
+    # A retry with the same request id returns the job it already created.
+    fp = claim and fingerprint(g, [video, product, matte])
+    if claim and claim.is_file():
+        known = json.loads(claim.read_text())
+        if known["fingerprint"] != fp:
+            raise HTTPException(409, "Mã yêu cầu đã dùng cho nội dung khác. Bấm chạy lại.")
+        return {"id": known["job"]}
     if not slot.acquire(False):
         raise HTTPException(409, "Máy đang xử lý một tác vụ. Hãy chờ hoàn tất.")
     key = uuid.uuid4().hex
@@ -172,8 +200,15 @@ def submit(
             with (d / name).open("wb") as dest:
                 shutil.copyfileobj(file.file, dest)
         save(d, job)
+        if claim:
+            claim.parent.mkdir(exist_ok=True)
+            temp = claim.with_suffix(".tmp")
+            temp.write_text(json.dumps({"fingerprint": fp, "job": key}))
+            temp.replace(claim)
         pool.submit(run, key, g, job)
     except Exception:
+        if claim:
+            claim.unlink(missing_ok=True)
         shutil.rmtree(d, ignore_errors=True)
         slot.release()
         raise
