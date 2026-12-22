@@ -146,3 +146,4 @@ Mở http://127.0.0.1:8001 trên Mac. Kiểm tra nhãn ComfyUI · GPU. Nhãn nà
 - Giai đoạn đầu dùng FFmpeg ghép phục hồi vùng ngoài mask rồi mã hóa lại H.264, vì thế không cam kết giữ nguyên từng pixel. Chưa có phân đoạn quần áo tự động, nhận diện dáng, theo dõi bàn tay hay kiểm định danh tính.
 - Xem docs/plan.html, specs/001-video-tryon và docs/spec-kit-initial.md. Hướng dẫn Spec Kit cũ giữ để tham khảo, phạm vi mới ưu tiên video đầu vào và máy GPU từ xa. Chưa đổi mã Magic-TryOn hoặc các notebook.
 # fashion-video-generation
+# video-generation-ai
