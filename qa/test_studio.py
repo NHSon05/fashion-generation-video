@@ -134,6 +134,135 @@ class StudioUI(unittest.TestCase):
         self.p.get_by_role("navigation").get_by_text("Thay đồ", exact=True).click()
         expect(self.p.locator(".t-slider select")).to_have_value("9")
 
+    def png(self, color="pink"):
+        return subprocess.check_output([
+            "ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i",
+            f"color={color}:s=96x160", "-frames:v", "1", "-c:v", "png", "-f", "image2pipe", "-",
+        ])
+
+    def pick(self, label, *names):
+        self.p.locator(f'input[aria-label="{label}"]').set_input_files([
+            {"name": n, "mimeType": "image/png", "buffer": self.png()} for n in names
+        ])
+
+    def test_layout_fits_and_inputs_are_checked(self):
+        page = self.p
+        # post_data_buffer is None for multipart blobs, so record FormData in the page.
+        page.add_init_script("""{const f = window.fetch; window.fetch = (u, o) => {
+          if (o?.body instanceof FormData) window.__sent = o.body.getAll('product').map(x => x.name);
+          return f(u, o); }}""")
+        for width, height in ((390, 844), (1440, 900)):
+            page.set_viewport_size({"width": width, "height": height})
+            page.goto(self.url)
+            run = page.get_by_role("button", name="Kiểm tra trên CPU")
+            expect(run).to_be_in_viewport()
+            self.assertLessEqual(
+                page.evaluate("document.documentElement.scrollWidth"), width,
+                f"tràn ngang ở {width} px",
+            )
+        status = page.get_by_role("status")
+        page.locator('input[aria-label="Tải product"]').set_input_files(
+            {"name": "notes.txt", "mimeType": "text/plain", "buffer": b"x"}
+        )
+        expect(status).to_contain_text("Chọn ảnh JPG, PNG, WebP")
+        self.pick("Thêm trang phục", *[f"{i}.png" for i in range(8)])
+        expect(page.locator(".t-label small")).to_have_text("8/8")
+        expect(page.get_by_role("button", name="Add Item")).to_be_disabled()
+        self.pick("Thêm trang phục", "9.png")
+        expect(status).to_contain_text("Tối đa 8 ảnh")
+        expect(page.locator(".t-label small")).to_have_text("8/8")
+        self.pick("Tải video", "person.png")
+        page.get_by_title("Chọn 3.png").click()
+        with page.expect_response(lambda r: r.url.endswith("/api/jobs")) as sent:
+            page.get_by_role("button", name="Kiểm tra trên CPU").click()
+        self.assertEqual(sent.value.status, 202)
+        self.assertEqual(page.evaluate("window.__sent"), ["3.png"])
+
+    def test_tab_switch_keeps_form(self):
+        page = self.p
+        page.goto(self.url)
+        self.pick("Thêm trang phục", "a.png", "b.png")
+        page.get_by_title("Chọn b.png").click()
+        page.locator(".t-slider select").select_option("9")
+        page.get_by_label("Prompt", exact=True).fill("Váy lụa hồng, giữ nếp gấp")
+        page.get_by_role("button", name="Thông số & vùng sửa").click()
+        page.get_by_label("Seed", exact=True).fill("1234")
+        nav = page.get_by_role("navigation")
+        nav.get_by_text("Workflow", exact=True).click()
+        expect(page.locator(".block")).not_to_have_count(0)
+        nav.get_by_text("Thay đồ", exact=True).click()
+        expect(page.locator(".t-slider select")).to_have_value("9")
+        expect(page.get_by_label("Prompt", exact=True)).to_have_value("Váy lụa hồng, giữ nếp gấp")
+        if not page.get_by_label("Seed", exact=True).is_visible():
+            page.get_by_role("button", name="Thông số & vùng sửa").click()
+        expect(page.get_by_label("Seed", exact=True)).to_have_value("1234")
+        expect(page.locator(".t-gallery .picked")).to_have_attribute("title", "Chọn b.png")
+
+    def ready(self):
+        self.p.goto(self.url)
+        self.pick("Tải video", "person.png")
+        self.pick("Tải product", "dress.png")
+        return self.p.get_by_role("button", name="Kiểm tra trên CPU")
+
+    def fake_job(self, record):
+        self.p.route("**/api/jobs", lambda r: r.fulfill(status=202, json={"id": "fake"}))
+        self.p.route("**/api/jobs/fake", lambda r: r.fulfill(json={"id": "fake", **record}))
+        self.p.route("**/api/jobs/fake/video", lambda r: r.fulfill(
+            status=200, content_type="video/mp4", body=b""))
+
+    def test_states_missing_input(self):
+        page = self.p
+        page.goto(self.url)
+        posts = []
+        page.on("request", lambda r: r.method == "POST" and posts.append(r.url))
+        page.get_by_role("button", name="Kiểm tra trên CPU").click()
+        expect(page.get_by_role("status")).to_contain_text("Hãy chọn")
+        self.assertEqual(posts, [])
+
+    def test_states_sending_locks_button(self):
+        page = self.p
+        run = self.ready()
+        page.route("**/api/jobs", lambda r: None)  # hold the upload open
+        posts = []
+        page.on("request", lambda r: r.method == "POST" and posts.append(r.url))
+        run.click()
+        locked = page.locator(".t-run > button:not(.t-icon)")
+        expect(locked).to_be_disabled()
+        expect(locked).to_have_text("Đang tải tệp")
+        expect(page.locator(".t-status")).to_have_class("t-status running")
+        locked.click(force=True)
+        self.assertEqual(len(posts), 1)
+
+    def test_states_busy_409_by_keyboard(self):
+        page = self.p
+        run = self.ready()
+        page.route("**/api/jobs", lambda r: r.fulfill(
+            status=409, json={"detail": "Máy đang chạy một tác vụ khác."}))
+        run.focus()
+        page.keyboard.press("Enter")
+        expect(page.get_by_role("status")).to_contain_text("Máy đang chạy một tác vụ khác.")
+        expect(run).to_be_enabled()
+        expect(page.locator(".t-right footer")).not_to_contain_text("Kết quả AI")
+
+    def test_states_gpu_failure(self):
+        page = self.p
+        run = self.ready()
+        self.fake_job({"status": "failed", "ai": True, "error": "CUDA out of memory"})
+        run.click()
+        expect(page.locator(".t-status")).to_have_text("Error")
+        expect(page.get_by_role("status")).to_contain_text("CUDA out of memory")
+        expect(page.locator(".t-right footer")).not_to_contain_text("Kết quả AI")
+        expect(run).to_be_enabled()
+
+    def test_states_cpu_result_is_not_ai(self):
+        page = self.p
+        run = self.ready()
+        self.fake_job({"status": "done", "ai": False})
+        run.click()
+        footer = page.locator(".t-right footer")
+        expect(footer).to_contain_text("Clip kiểm tra · chưa thay đồ")
+        expect(footer).not_to_contain_text("Kết quả AI")
+
     def test_plan(self):
         self.open_demo()
         self.p.get_by_role("navigation").get_by_text("Kế hoạch", exact=True).click()
