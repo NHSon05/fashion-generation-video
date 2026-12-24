@@ -31,9 +31,10 @@ else:
     pipe.vae.to("cuda")
     pipe.transformer.enable_group_offload(
         onload_device=torch.device("cuda"), offload_device=torch.device("cpu"),
-        # Pinned RAM + a CUDA stream copies the next group while this one computes; without it
-        # an A100 40 GB waited ~190 s/step on plain pageable copies (GPU at 16 %).
-        offload_type="block_level", num_blocks_per_group=4, use_stream=True,
+        # A CUDA stream copies the next group while this one computes; without it an A100 40 GB
+        # waited ~190 s/step (GPU at 16 %). low_cpu_mem_usage pins groups on the fly: pre-pinning
+        # would hold a second ~41 GB copy of the transformer, too much for Colab's 83 GB RAM.
+        offload_type="block_level", num_blocks_per_group=4, use_stream=True, low_cpu_mem_usage=True,
     )
     print("Qwen · BF16 · chuyển theo nhóm 4 lớp giữa CPU và GPU, tải trước bằng CUDA stream", flush=True)
 if hasattr(pipe.vae, "enable_tiling"):

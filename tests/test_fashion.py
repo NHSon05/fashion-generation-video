@@ -273,6 +273,9 @@ class FashionEngineTest(unittest.TestCase):
             self.assertEqual(len(seen), 1)
             with patch.object(fashion.hashlib, "file_digest", side_effect=AssertionError("re-hashed")):
                 fashion.fetch(d, [item], reserve=0, client=c)  # unchanged file: no 57 GB re-hash per job
+            (d / ".sha256-ok.json").write_text('{"half')
+            fashion.fetch(d, [item], reserve=0, client=c)  # broken ledger: re-hash, no crash
+            self.assertEqual(len(seen), 1)
             (d / "w/model.bin").write_bytes(data[::-1])  # same size, new content and mtime
             with self.assertRaises(RuntimeError):
                 fashion.fetch(d, [item], reserve=0, client=httpx.Client(transport=httpx.MockTransport(

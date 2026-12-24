@@ -83,7 +83,10 @@ def fetch(folder, items, reserve, client=None):
     # shortcut: a file hashed once is trusted while its size and mtime stay the same; delete this
     # ledger to force a full re-hash, and drop it if models ever live on storage others can write.
     ledger = folder / ".sha256-ok.json"
-    hashed = json.loads(ledger.read_text()) if ledger.exists() else {}
+    try:
+        hashed = json.loads(ledger.read_text()) if ledger.exists() else {}
+    except ValueError:  # half-written when the API was killed: re-hash once instead of failing every job
+        hashed = {}
 
     def mark(file, item):
         s = file.stat()
