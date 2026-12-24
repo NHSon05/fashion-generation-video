@@ -1,5 +1,5 @@
 # Qwen-Image-Edit-2511 BF16 worker, from notebooks/Fashion-TryOn-Colab-A100.ipynb cell 3.
-# gpu.fashion.worker prepends the inputs: MODEL, PERSON, GARMENT, EDIT, SEED, N, OUT.
+# gpu.fashion.worker prepends the inputs: MODEL, IMAGES, EDIT, SEED, N, OUT.
 import time
 
 import torch
@@ -43,7 +43,7 @@ print("QWEN READY ·", N, "bước", flush=True)
 start = time.monotonic()
 with torch.no_grad():
     image = pipe(
-        image=[read(PERSON), read(GARMENT)], prompt=EDIT, negative_prompt=" ",
+        image=[read(p) for p in IMAGES], prompt=EDIT, negative_prompt=" ",
         true_cfg_scale=4.0, guidance_scale=1.0, width=768, height=1152, num_inference_steps=N,
         generator=torch.Generator(device="cuda").manual_seed(SEED),
     ).images[0]

@@ -371,47 +371,6 @@ article {
 .react-flow {
   --xy-background-color: #0f1415 !important;
 }
-.block {
-  position: relative;
-  width: 182px;
-  border-radius: 11px;
-  background: #21292b;
-  border: 1px solid #405052;
-  box-shadow: 0 5px 16px #0003;
-}
-.chosen {
-  outline: 2px solid var(--accent);
-}
-.nodeLabel {
-  height: 44px;
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 0 14px;
-  color: var(--accent);
-  font-weight: 650;
-  font-size: 14px;
-  border-bottom: 1px solid #384345;
-}
-.sub {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: #b3c1c3;
-  font-size: 12px;
-  padding: 10px 14px;
-}
-.port {
-  line-height: 23px;
-  font-size: 12px;
-  color: #cdd5d4;
-  padding-left: 15px;
-}
-.react-flow__handle {
-  width: 12px;
-  height: 12px;
-  border: 2px solid #15191a;
-}
 .react-flow__edge.selected .react-flow__edge-path {
   stroke: #fff !important;
   stroke-dasharray: 5;
@@ -587,11 +546,8 @@ body {
 .foot,
 .right,
 .crumb,
-.sub,
 .drawer h3,
-.outLabel,
 .widget,
-.slot,
 .minor {
   display: flex;
   align-items: center;
@@ -764,7 +720,7 @@ body {
   overflow: hidden;
 }
 .react-flow {
-  --xy-background-color: #151619 !important;
+  --xy-background-color: #0b0c0e !important;
   --xy-edge-stroke-selected: #fff !important;
   --xy-connectionline-stroke: #acc9fc !important;
   --xy-connectionline-stroke-width: 3 !important;
@@ -795,36 +751,23 @@ body {
 }
 .block {
   width: 240px;
-  border: 1px solid #494a50;
-  background: #2b2c30;
-  box-shadow: 0 5px 12px #0005;
-  border-radius: 9px;
   color: #f3f4f6;
 }
-.n-clip,
-.n-product,
-.n-text {
-  width: 265px;
-}
 .n-tryon {
-  width: 302px;
+  width: 520px;
 }
 .n-export {
-  width: 258px;
-}
-.chosen {
-  outline: 2px solid #e1e9f5;
-  outline-offset: 2px;
+  width: 330px;
 }
 .nodeLabel {
-  height: 42px;
-  background: color-mix(in srgb, var(--accent) 16%, #202126);
-  border-bottom: 1px solid #ffffff12;
-  border-radius: 8px 8px 0 0;
-  color: #f6f7fa;
-  font-size: 15px;
-  padding: 0 11px;
-  gap: 9px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  border: 0;
+  padding: 0 4px;
+  gap: 7px;
+  font-size: 13px;
+  color: #d5d8df;
   cursor: grab;
 }
 .nodeLabel > svg {
@@ -832,180 +775,297 @@ body {
 }
 .nodeLabel button {
   margin-left: auto;
-  color: #bec3ce;
-  padding: 3px;
+  padding: 4px;
+  opacity: 0;
 }
-.socket,
-.outLabel {
-  height: 25px;
+.block:hover .nodeLabel button,
+.block.chosen .nodeLabel button,
+.nodeLabel button:focus-visible {
+  opacity: 1;
+}
+.cardWrap {
+  position: relative;
+}
+.n-tryon .cardWrap,
+.n-tryon .nodeLabel {
+  width: 330px;
+  margin-inline: auto;
+}
+.card {
+  overflow: hidden;
+  border-radius: 14px;
+  background: #1d1f24;
+  box-shadow:
+    0 0 0 1px #ffffff1c,
+    0 8px 24px #0006;
+}
+.chosen .card {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.card video,
+.card img {
+  display: block;
+  width: 100%;
+  max-height: 340px;
+  object-fit: cover;
+}
+.card.output {
+  height: 587px;
+  background: linear-gradient(#2c2e33, #24262b);
+  box-shadow: 0 0 0 3px #ffffff2b;
+}
+.card.output video {
+  height: 100%;
+  max-height: none;
+  object-fit: contain;
+  background: #000;
+}
+.placeholder {
+  height: 300px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 0 20px;
+  text-align: center;
   font-size: 13px;
-  line-height: 25px;
-  color: #dee0e5;
-  padding: 0 15px;
+  color: #c1c6d2;
 }
-.outLabel {
+label.placeholder {
+  cursor: pointer;
+}
+label.placeholder:hover {
+  background: #282b32;
+}
+.placeholder svg {
+  color: #949ba8;
+}
+.output .placeholder {
+  height: 100%;
+}
+.card.output img {
+  height: 100%;
+  max-height: none;
+  object-fit: contain;
+  background: #000;
+}
+.approve {
   position: absolute;
-  right: 0;
-  top: 43px;
-  color: #d5d9e0;
-  font: 11px monospace;
+  inset: auto 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 40px 14px 14px;
+  border-radius: 0 0 14px 14px;
+  background: linear-gradient(transparent, #000d 40%);
+  font-size: 12px;
 }
-.react-flow__handle {
-  width: 14px !important;
-  height: 14px !important;
-  border: 2px solid #1b1b1e !important;
+.approve span {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+}
+.approve button {
+  flex: 1;
+  padding: 8px;
+  font-size: 12px;
+}
+.output .placeholder {
+  overflow-wrap: anywhere;
+}
+.block .react-flow__handle {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border: 1.5px solid #3b3e46;
+  border-radius: 50%;
+  background: #1a1b1f;
   z-index: 4;
 }
-.react-flow__handle:hover {
-  box-shadow: 0 0 0 5px #ffffff40;
+.block .react-flow__handle.source {
+  top: 28px;
+  right: -22px;
+}
+.block .react-flow__handle.target {
+  left: -22px;
+  border-color: currentColor;
+}
+.n-tryon .react-flow__handle.target {
+  width: 42px;
+  height: 42px;
+  left: -32px;
+}
+.react-flow__handle svg {
+  pointer-events: none;
+}
+.block .react-flow__handle:hover {
+  box-shadow: 0 0 0 5px #ffffff30;
+}
+.tag {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: fit-content;
+  max-width: 100%;
+  margin-top: 8px;
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: #3a2c0c;
+  color: #f0c36a;
+  font: 11px monospace;
+  cursor: pointer;
+}
+.tag:hover {
+  background: #4d3a10;
+}
+.tag svg {
+  flex: none;
+}
+.tag span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.block > .minor {
+  width: fit-content;
+  margin: 8px auto 0;
 }
 .fields {
-  padding: 8px 12px 12px;
+  padding: 12px;
   display: grid;
   gap: 7px;
 }
 .widget,
-.slot,
 .minor {
   height: 29px;
   font-size: 13px;
   gap: 7px;
-  background: #1b1c20;
-  border: 1px solid #47484e;
+  background: #15161a;
+  border: 1px solid #3b3d44;
   color: #d3d5dc;
   border-radius: 15px;
   padding: 0 12px;
   justify-content: space-between;
 }
-.slot,
 .minor {
   cursor: pointer;
   justify-content: center;
   text-decoration: none;
 }
-.slot:hover {
-  background: #343741;
-}
-.slot span {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 175px;
-}
-.widget span {
-  color: #eee;
-}
 .widget input[type="number"],
 .widget select {
-  border: 0 !important;
-  background: none !important;
+  border: 0;
+  background: none;
   color: white;
-  font-size: 13px !important;
-  margin: 0 !important;
-  padding: 0 !important;
+  margin: 0;
+  padding: 0;
   min-width: 0;
   text-align: right;
   height: 24px;
   width: 70%;
-  border-radius: 3px !important;
+  appearance: textfield;
 }
-.widget select option {
+.widget select option,
+.pills select option {
   background: #212329;
 }
 .widget input[type="range"] {
   width: 80px;
 }
-.widget input[type="number"] {
-  appearance: textfield;
-  -moz-appearance: textfield;
-}
-.fields .sub {
-  color: #b2b6c2;
-  height: 18px;
-  padding: 0 3px;
-  gap: 6px;
-  font-size: 12px;
-}
-.n-tryon .fields {
-  padding-top: 13px;
-  border-top: 1px solid #44464c;
-  margin-top: 9px;
-  gap: 8px;
-}
-.n-tryon .sub {
-  padding-top: 5px;
-  color: #c4c5eb;
-}
-.fields textarea {
-  min-height: 98px;
-  height: 98px;
-  resize: vertical;
-  padding: 9px 10px;
-  border: 1px solid #4a4c53;
-  border-radius: 6px;
-  background: #1d1e23;
-  margin: 0;
-  font-size: 13.5px;
-  line-height: 1.36;
-}
-.media {
-  background: #191a1e;
-  border-radius: 5px;
-  overflow: hidden;
-  height: 218px;
+.composer {
+  position: relative;
+  margin-top: 14px;
+  padding: 12px;
   display: grid;
-  place-items: center;
-}
-.n-product .media {
-  height: 172px;
-  background: #eceff3;
-}
-.n-product .placeholder {
-  background: #191a1e;
-}
-.n-matte .media {
-  height: 165px;
-  background: black;
-}
-.n-export .media {
-  height: 275px;
-  border: 1px dashed #494b52;
-  background: repeating-linear-gradient(
-    135deg,
-    #202125 0 10px,
-    #222327 10px 20px
-  );
-}
-.media video,
-.media img {
-  width: 100%;
-  min-width: 0;
-  object-fit: contain;
-  height: 100%;
-  max-height: inherit;
-  display: block;
-}
-.media {
-  grid-template-rows: minmax(0, 1fr);
   grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+  border: 1px solid #ffffff1f;
+  border-radius: 16px;
+  background: #1a1b1f;
+  box-shadow: 0 12px 30px #0007;
 }
-.placeholder {
-  width: 100%;
-  height: 100%;
+.refs,
+.pills {
   display: flex;
   align-items: center;
-  justify-content: center;
-  flex-direction: column;
-  gap: 8px;
-  font-size: 13px;
-  color: #c1c6d2;
-  cursor: pointer;
+  gap: 6px;
 }
-.placeholder svg {
-  color: #949ba8;
+.refs button {
+  position: relative;
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 9px;
+  background: #26282e;
 }
-.n-export .placeholder {
-  cursor: default;
+.refs img,
+.refs video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.refs small {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  padding: 0 5px;
+  border-radius: 5px;
+  background: #000b;
+  color: #fff;
+  font-size: 10px;
+}
+.composer textarea {
+  margin: 0;
+  min-height: 84px;
+  border: 0;
+  padding: 4px 2px;
+  background: none;
+  font-size: 13.5px;
+}
+.composer .motion {
+  min-height: 46px;
+  padding-top: 9px;
+  border-top: 1px solid #ffffff1a;
+  border-radius: 0;
+}
+.count {
+  justify-self: end;
+  color: var(--muted);
+  font-size: 11px;
+}
+.more {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  gap: 7px;
+}
+.pills select,
+.pills button {
+  width: auto;
+  min-width: 0;
+  height: 32px;
+  margin: 0;
+  padding: 0 10px;
+  border: 1px solid #3b3d44;
+  border-radius: 16px;
+  background: #26282e;
+  font-size: 12px;
+}
+.editor .pills .send {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #f1f2f5;
+  color: #15161a;
+}
+.editor .pills .send:hover:enabled {
+  background: #fff;
 }
 .zoombar,
 .drawer,
@@ -1209,12 +1269,11 @@ body {
 }
 .poster {
   position: relative;
+  display: block;
   width: 100%;
-  height: 100%;
   padding: 0;
-  border: none;
+  border: 0;
   border-radius: 0;
-  background: #18191d;
 }
 .poster svg {
   position: absolute;
@@ -1223,12 +1282,6 @@ body {
   background: #101118b8;
   padding: 7px;
   border-radius: 50%;
-}
-.poster:hover svg {
-  background: #3778e9;
-}
-.n-matte .poster {
-  background: #000;
 }
 
 /* Ảnh → Video tab */

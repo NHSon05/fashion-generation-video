@@ -4,10 +4,6 @@ import React, { useEffect, useState } from "react";
 import {
   ReactFlow,
   MiniMap,
-  BaseEdge,
-  getBezierPath,
-  useInternalNode,
-  type EdgeProps,
   BackgroundVariant,
   type ReactFlowInstance,
   Background,
@@ -53,14 +49,20 @@ import {
   Monitor,
   Check,
   Files,
+  ArrowUp,
+  Settings2,
+  ImagePlus,
 } from "lucide-react";
 import { TryOn, sampleFromSheet } from "./TryOn";
-import { LookVideo } from "./LookVideo";
+import { LookVideo, ended, post, usePoll, words, type Job } from "./LookVideo";
 
 const kinds = [
   "video",
   "product",
   "background",
+  "ref1",
+  "ref2",
+  "ref3",
   "zone",
   "matte",
   "text",
@@ -69,12 +71,18 @@ const kinds = [
   "export",
 ] as const;
 type Kind = (typeof kinds)[number];
-type Asset = "video" | "matte" | "product" | "background";
-const assets: Asset[] = ["video", "product", "matte", "background"];
+const refs = ["ref1", "ref2", "ref3"] as const;
+type Asset = "video" | "matte" | "product" | "background" | (typeof refs)[number];
+// The order also numbers the images sent to Qwen.
+const assets: Asset[] = ["video", "product", "background", ...refs, "matte"];
+const isRef = (id: string) => (refs as readonly string[]).includes(id);
 const title: Record<Kind, string> = {
   video: "Video gốc",
   product: "Ảnh sản phẩm",
   background: "Ảnh nền",
+  ref1: "Ảnh thêm 1",
+  ref2: "Ảnh thêm 2",
+  ref3: "Ảnh thêm 3",
   zone: "Vùng cố định",
   matte: "Video mask",
   text: "Mô tả",
@@ -86,6 +94,9 @@ const icons = {
   video: Film,
   product: Shirt,
   background: Mountain,
+  ref1: ImagePlus,
+  ref2: ImagePlus,
+  ref3: ImagePlus,
   zone: Scan,
   matte: Focus,
   text: TextCursorInput,
@@ -101,19 +112,23 @@ const sockets: Record<string, Record<string, Kind[]>> = {
     mask: ["zone", "matte"],
     prompt: ["text"],
     background: ["background"],
+    refs: [...refs],
   },
   export: { video: ["video", "clip", "tryon"] },
 };
 const pos: Record<Kind, number[]> = {
   video: [0, 0],
-  clip: [310, 0],
-  product: [310, 200],
-  background: [0, 680],
-  matte: [0, 369],
-  zone: [0, 369],
-  text: [310, 520],
-  tryon: [662, 116],
-  export: [1032, 116],
+  matte: [0, 430],
+  zone: [0, 430],
+  product: [330, 0],
+  background: [330, 430],
+  ref1: [0, 430],
+  ref2: [0, 860],
+  ref3: [330, 860],
+  clip: [330, 0],
+  text: [0, 0],
+  tryon: [700, 0],
+  export: [700, 0],
 };
 const colors: Record<string, string> = {
   video: "#6cb7ff",
@@ -121,12 +136,16 @@ const colors: Record<string, string> = {
   mask: "#edbe76",
   prompt: "#bcb1ff",
   background: "#7fd6e8",
+  refs: "#c9a7ff",
   tryon: "#b6ed88",
   export: "#9ce8c5",
 };
 const outputs: Record<string, string> = {
   product: "product",
   background: "background",
+  ref1: "refs",
+  ref2: "refs",
+  ref3: "refs",
   zone: "mask",
   matte: "mask",
   text: "prompt",
@@ -144,82 +163,88 @@ const init = {
     "The person wears the exact blush pink A-line midi dress in the reference, with two wide shoulder straps, a softly curved neckline raised in the center and vertical princess seams. Hem at mid-calf. Preserve face, hair, hands, pose, lighting and background.",
 };
 export type Conf = typeof init;
+// Output settings of the photos → video flow (Qwen then Wan 2.2).
+const outInit = {
+  pipe: "wan" as "wan" | "vace",
+  motion: "",
+  profile: "test",
+  seconds: 3,
+  fps: 16,
+};
+type Out = typeof outInit;
+const profiles: Record<string, string> = {
+  test: "Nháp · 320p",
+  "3s": "Chuẩn · 320p",
+  "3s_HQ": "Nét · 480p",
+};
 const node = (id: Kind, x = pos[id][0], y = pos[id][1]): Node => ({
   id,
   type: "block",
   position: { x, y },
   data: {},
 });
-function MaskWire(p: EdgeProps) {
-  const panel = useInternalNode("product");
-  const [standard] = getBezierPath(p);
-  let d = standard;
-  const { sourceX: x, sourceY: y, targetX: a, targetY: b } = p;
-  if (panel) {
-    const { x: left, y: top } = panel.internals.positionAbsolute,
-      right = left + (panel.measured.width || 265),
-      bottom = top + (panel.measured.height || 297);
-    if (
-      x < left - 20 &&
-      a > right + 38 &&
-      y > top &&
-      y < bottom + 16 &&
-      b < bottom
-    ) {
-      const lane = bottom + 13,
-        mid = right + (a - right) * 0.64;
-      d =
-        "M " +
-        x +
-        " " +
-        y +
-        " C " +
-        (left - 10) +
-        " " +
-        y +
-        " " +
-        (left - 52) +
-        " " +
-        lane +
-        " " +
-        left +
-        " " +
-        lane +
-        " H " +
-        (right + 8) +
-        " C " +
-        mid +
-        " " +
-        lane +
-        " " +
-        (mid - 12) +
-        " " +
-        b +
-        " " +
-        a +
-        " " +
-        b;
-    }
-  }
-  return <BaseEdge id={p.id} path={d} style={p.style} interactionWidth={14} />;
-}
-const edgeTypes = { mask: MaskWire };
 const edge = (source: string, target: string, targetHandle: string): Edge => ({
   id: source + "-" + target + "-" + targetHandle,
   source,
   target,
   targetHandle,
-  type: targetHandle === "mask" ? "mask" : "default",
-  style: { stroke: portColor(source), strokeWidth: 2.6 },
+  style: { stroke: portColor(source), strokeWidth: 2 },
 });
-const preset = (mask: Kind = "zone") => ({
+// The Try-On card shows these itself; they stay in the graph the API receives.
+const inCard: string[] = ["clip", "text", "export"];
+function absorb(nodes: Node[], edges: Edge[]) {
+  const has = (id: string) => nodes.some((n) => n.id === id);
+  if (!has("tryon"))
+    return {
+      nodes: nodes.filter((n) => n.id !== "text"),
+      edges: edges.filter((e) => e.source !== "text"),
+    };
+  const linked = edges.some(
+    (e) => e.source === "video" && ["clip", "tryon"].includes(e.target),
+  );
+  return {
+    nodes: [
+      ...nodes,
+      ...inCard.filter((id) => !has(id)).map((id) => node(id as Kind)),
+    ],
+    edges: [
+      ...edges.filter(
+        (e) =>
+          !inCard.includes(e.target) &&
+          !(
+            e.target === "tryon" &&
+            ["video", "prompt"].includes(e.targetHandle!)
+          ),
+      ),
+      ...(linked ? [edge("video", "clip", "video")] : []),
+      edge("clip", "tryon", "video"),
+      edge("text", "tryon", "prompt"),
+      edge("tryon", "export", "video"),
+    ],
+  };
+}
+const preset = (
+  mask: Kind = "zone",
+): { nodes: Node[]; edges: Edge[]; settings: Conf; out?: Out } => ({
   nodes: (
-    ["video", "clip", "product", mask, "text", "tryon", "export"] as Kind[]
+    [
+      "video",
+      "clip",
+      "product",
+      "background",
+      "ref1",
+      mask,
+      "text",
+      "tryon",
+      "export",
+    ] as Kind[]
   ).map((id) => node(id)),
   edges: [
     edge("video", "clip", "video"),
     edge("clip", "tryon", "video"),
     edge("product", "tryon", "product"),
+    edge("background", "tryon", "background"),
+    edge("ref1", "tryon", "refs"),
     edge(mask, "tryon", "mask"),
     edge("text", "tryon", "prompt"),
     edge("tryon", "export", "video"),
@@ -227,16 +252,27 @@ const preset = (mask: Kind = "zone") => ({
   settings: { ...init },
 });
 const valid = (id: Kind) => kinds.includes(id);
-function unpack(raw: string) {
+// Files from before this flow have no "out" and stay VACE workflows.
+function readOut(o: any): Out {
+  if (!o) return { ...outInit, pipe: "vace" };
+  return {
+    pipe: o.pipe === "vace" ? "vace" : "wan",
+    motion: typeof o.motion === "string" ? o.motion.slice(0, 1500) : "",
+    profile: Object.hasOwn(profiles, o.profile) ? o.profile : outInit.profile,
+    seconds: [1, 2, 3, 4, 5].includes(o.seconds) ? o.seconds : outInit.seconds,
+    fps: [16, 24, 32].includes(o.fps) ? o.fps : outInit.fps,
+  };
+}
+function unpack(raw: string): ReturnType<typeof preset> {
   const v = JSON.parse(raw);
   if (
     v.version !== 1 ||
     !Array.isArray(v.nodes) ||
-    v.nodes.length > 8 ||
+    v.nodes.length > kinds.length ||
     !v.nodes.every(valid) ||
     new Set(v.nodes).size !== v.nodes.length ||
     !Array.isArray(v.edges) ||
-    v.edges.length > 10
+    v.edges.length > 15
   )
     throw Error();
   const s = v.settings;
@@ -251,7 +287,7 @@ function unpack(raw: string) {
   )
     throw Error();
   const nodes: Node[] = v.nodes.map((id: Kind) => {
-    const p = v.layout?.[id];
+    const p = v.cards?.[id];
     return p && [p.x, p.y].every(Number.isFinite)
       ? node(id, p.x, p.y)
       : node(id);
@@ -267,18 +303,33 @@ function unpack(raw: string) {
     return edge(a, b, p);
   });
   return {
-    nodes,
-    edges,
+    ...absorb(nodes, edges),
     settings: {
       ...init,
       ...s,
+      // Without a clip node the API always starts at 0.
+      start: v.nodes.includes("clip") ? s.start : 0,
       size: s.size === "compact" ? "compact" : "standard",
     } as Conf,
+    out: readOut(v.out),
   };
 }
 function start() {
   try {
-    return unpack(storage.get("fashion.v1") || "");
+    const raw = storage.get("fashion.v1") || "";
+    const saved = unpack(raw);
+    // Browsers with an older saved graph get the new cards once.
+    if (!JSON.parse(raw).out && saved.nodes.some((n) => n.id === "tryon"))
+      for (const [id, port] of [
+        ["background", "background"],
+        ["ref1", "refs"],
+      ] as const)
+        if (!saved.nodes.some((n) => n.id === id)) {
+          saved.nodes.push(node(id));
+          saved.edges.push(edge(id, "tryon", port));
+        }
+    if (!JSON.parse(raw).out) saved.out = { ...outInit };
+    return saved;
   } catch {
     return preset(standalone ? "matte" : "zone");
   }
@@ -326,11 +377,27 @@ type Tools = {
   status: string;
   drop: (id: Kind) => void;
   swap: (kind: "matte" | "zone") => void;
+  has: (id: string) => boolean;
+  focus: (id: Kind) => void;
+  addRef?: () => void;
+  linked: (id: string) => boolean;
+  out: Out;
+  setOut: (o: Partial<Out>) => void;
+  engine?: string;
+  look: Job | null;
+  shot: Job | null;
+  redo: () => void;
+  run: () => void;
+  runLabel: string;
+  locked: boolean;
 };
 const titles: Record<Kind, string> = {
   video: "Load Video",
   product: "Load Image",
   background: "Load Background",
+  ref1: "Reference 1",
+  ref2: "Reference 2",
+  ref3: "Reference 3",
   matte: "Load Mask",
   zone: "Mask Region",
   clip: "Video Clip",
@@ -340,184 +407,368 @@ const titles: Record<Kind, string> = {
 };
 const colorOf = (k: Kind) =>
   k === "export" ? "#69d7ac" : k === "tryon" ? "#a599ff" : portColor(k);
-function Block({ id, data, selected }: NodeProps) {
-  const kind = id as Kind,
-    I = icons[kind],
-    {
-      cfg: c,
-      patch,
-      pick,
-      urls,
-      names,
-      result,
-      status,
-      drop,
-      swap,
-    } = data.t as Tools;
-  const input = Object.keys(sockets[id] || {}),
-    asset = kind as Asset;
+const wanTitle: Record<string, string> = {
+  video: "Ảnh người mẫu",
+  product: "Ảnh trang phục",
+};
+const portNames: Record<string, string> = {
+  video: "Người mẫu",
+  product: "Trang phục",
+  mask: "Vùng thay đồ",
+  background: "Ảnh nền (tùy chọn)",
+  refs: "Ảnh thêm: giày, túi, đạo cụ… (tùy chọn)",
+};
+const portIcons: Record<string, typeof Film> = {
+  video: Film,
+  product: Shirt,
+  mask: Scan,
+  background: Mountain,
+  refs: ImagePlus,
+};
+function Composer({ t, still }: { t: Tools; still: boolean }) {
+  const { cfg: c, patch, out, setOut } = t,
+    wan = out.pipe === "wan";
+  const shown = assets.filter(
+    (k) => t.has(k) && t.urls[k] && (!wan || t.linked(k)),
+  );
+  const [more, setMore] = useState(false);
   const numeric = (
     label: string,
     key: "start" | "steps" | "seed",
     min: number,
     max: number,
   ) => (
+    <Numeric label={label} min={min} max={max} value={c[key]}
+      onChange={(v) => patch({ [key]: v })} />
+  );
+  return (
+    <div className="composer nodrag nowheel nopan">
+      <div className="refs">
+        {wan && (
+          <button
+            title={t.addRef ? "Thêm ảnh tham chiếu" : "Tối đa 3 ảnh thêm"}
+            aria-label="Thêm ảnh tham chiếu"
+            disabled={!t.addRef}
+            onClick={t.addRef}
+          >
+            <Plus size={18} />
+          </button>
+        )}
+        {shown.map((k, i) => (
+            <button
+              key={k}
+              title={title[k]}
+              aria-label={"Tới " + title[k]}
+              onClick={() => t.focus(k)}
+            >
+              {k !== "matte" && (k !== "video" || still) ? (
+                <img src={t.urls[k]} alt="" />
+              ) : (
+                <video src={t.urls[k]} muted playsInline preload="metadata" />
+              )}
+              <small>{i + 1}</small>
+            </button>
+          ))}
+      </div>
+      <textarea
+        aria-label="Prompt"
+        placeholder={
+          wan
+            ? "Mô tả cảnh: tư thế, ánh sáng, cách dùng từng ảnh (ảnh 1, ảnh 2…)"
+            : "Mô tả trang phục và những gì cần giữ nguyên…"
+        }
+        rows={4}
+        maxLength={1500}
+        value={c.prompt}
+        onChange={(e) => patch({ prompt: e.target.value })}
+      />
+      <span className="count">{c.prompt.length}/1500</span>
+      {wan && (
+        <textarea
+          className="motion"
+          aria-label="Chuyển động"
+          placeholder="Chuyển động: người mẫu xoay vai, bước tới, máy quay cố định…"
+          rows={2}
+          maxLength={1500}
+          value={out.motion}
+          onChange={(e) => setOut({ motion: e.target.value })}
+        />
+      )}
+      {wan && shown.length > 3 && (
+        <small>
+          Qwen cho kết quả tốt nhất với 1–3 ảnh. Thêm ảnh có thể làm sai chi tiết
+          trang phục.
+        </small>
+      )}
+      {more && (
+        <div className="more">
+          {numeric("seed", "seed", 0, 2147483647)}
+          {!wan && numeric("steps", "steps", 4, 50)}
+          {!wan && !still && numeric("start (s)", "start", 0, 600)}
+          <small>
+            {wan
+              ? "Wan tạo 16 fps, mức cao hơn là nội suy"
+              : "cfg 5.0 · uni_pc · simple · MP4 16 fps"}
+          </small>
+        </div>
+      )}
+      <div className="pills">
+        <select
+          aria-label="Model"
+          value={wan ? "wan" : c.model}
+          onChange={(e) => {
+            const pick = e.target.value;
+            setOut({ pipe: pick === "wan" ? "wan" : "vace" });
+            if (pick !== "wan") patch({ model: pick });
+          }}
+        >
+          <option value="wan" disabled={t.engine === "comfy"}>
+            Qwen + Wan 2.2
+          </option>
+          {["1.3B", "14B"].map((m) => (
+            <option key={m} value={m} disabled={t.engine === "fashion"}>
+              VACE {m}
+            </option>
+          ))}
+        </select>
+        {wan ? (
+          <>
+            <select
+              aria-label="Thời lượng"
+              value={out.seconds}
+              onChange={(e) => setOut({ seconds: +e.target.value })}
+            >
+              {[1, 2, 3, 4, 5].map((n) => (
+                <option key={n} value={n}>
+                  {n}s
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="FPS"
+              value={out.fps}
+              onChange={(e) => setOut({ fps: +e.target.value })}
+            >
+              {[16, 24, 32].map((n) => (
+                <option key={n} value={n}>
+                  {n} fps
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="Chất lượng"
+              value={out.profile}
+              onChange={(e) => setOut({ profile: e.target.value })}
+            >
+              {Object.entries(profiles).map(([k, v]) => (
+                <option key={k} value={k}>
+                  {v}
+                </option>
+              ))}
+            </select>
+          </>
+        ) : (
+          <>
+            <select
+              aria-label="Số khung hình"
+              value={c.frames}
+              onChange={(e) => patch({ frames: +e.target.value })}
+            >
+              {[9, 17, 49].map((f) => (
+                <option key={f} value={f}>
+                  {(f / 16).toFixed(1)}s · {f} khung
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="Khung xử lý"
+              value={c.size}
+              onChange={(e) => patch({ size: e.target.value })}
+            >
+              <option value="compact">288 × 512</option>
+              <option value="standard">480 × 720</option>
+            </select>
+          </>
+        )}
+        <button
+          title="Thông số"
+          aria-label="Thông số"
+          aria-expanded={more}
+          onClick={() => setMore(!more)}
+        >
+          <Settings2 size={16} />
+        </button>
+        <button
+          className="send"
+          title={t.runLabel}
+          aria-label={t.runLabel}
+          disabled={t.locked}
+          onClick={t.run}
+        >
+          <ArrowUp size={18} />
+        </button>
+      </div>
+    </div>
+  );
+}
+function Numeric(p: {
+  label: string;
+  min: number;
+  max: number;
+  value: number;
+  onChange: (v: number) => void;
+}) {
+  return (
     <label className="widget">
-      {label}
+      {p.label}
       <input
-        aria-label={label}
+        aria-label={p.label}
         type="number"
-        min={min}
-        max={max}
-        step={key === "start" ? 0.01 : 1}
-        value={c[key]}
-        onChange={(e) => patch({ [key]: Number(e.target.value) })}
+        min={p.min}
+        max={p.max}
+        step={p.label.startsWith("start") ? 0.01 : 1}
+        value={p.value}
+        onChange={(e) => p.onChange(Number(e.target.value))}
       />
     </label>
   );
+}
+function Block({ id, data, selected }: NodeProps) {
+  const kind = id as Kind,
+    I = icons[kind],
+    t = data.t as Tools,
+    { cfg: c, patch, urls, names, result, status } = t,
+    asset = kind as Asset,
+    url = urls[asset];
   const [playing, play] = useState(false);
-  const upload = (assets as string[]).includes(id);
-  const still = id === "product" || id === "background";
-  const out = id === "tryon" ? "video" : outputs[id] || "video";
+  const upload = (assets as string[]).includes(id),
+    wan = t.out.pipe === "wan",
+    photo = wan && t.look?.status === "done" ? t.look : null,
+    image = id === "product" || id === "background" || isRef(id),
+    still = image || (id === "video" && Boolean(data.still)),
+    sampled = !!names[asset]?.startsWith("Mẫu · "),
+    shows = id === "tryon" || id === "export";
+  const ports = Object.keys(sockets[id] || {}).filter(
+    (p) => p !== "prompt" && p !== (wan ? "mask" : "refs"),
+  );
   return (
     <div
       className={"block n-" + id + (selected ? " chosen" : "")}
       style={{ "--accent": colorOf(kind) } as React.CSSProperties}
     >
       <div className="nodeLabel">
-        <I size={16} />
-        {titles[kind]}
+        <I size={15} />
+        {id === "tryon" && wan
+          ? "Kết quả · Qwen + Wan 2.2"
+          : wan && upload
+            ? wanTitle[id] || title[kind]
+            : titles[kind]}
         <button
           className="nodrag"
           title={"Xóa " + title[kind]}
-          onClick={() => drop(kind)}
+          onClick={() => t.drop(kind)}
         >
           <X size={14} />
         </button>
       </div>
-      {id !== "export" && (
-        <>
+      <div className="cardWrap">
+        {!shows && (
           <Handle
             type="source"
             position={Position.Right}
-            style={{ top: 56, background: portColor(id) }}
-          />
-          <span className="outLabel">{out.toUpperCase()}</span>
-        </>
-      )}
-      {input.map((p, i) => (
-        <div key={p} className="socket">
-          <Handle
-            type="target"
-            id={p}
-            position={Position.Left}
-            style={{ top: 56 + i * 25, background: colors[p] }}
-          />
-          {p === "product"
-            ? "reference_image"
-            : p === "background"
-              ? "background_image"
-              : p === "mask"
-                ? "control_mask"
-                : p === "video" && id === "tryon"
-                  ? "control_video"
-                  : p}
-        </div>
-      ))}
-      {input.length === 0 && (
-        <div className="socket">{id === "text" ? "Văn bản" : title[kind]}</div>
-      )}
-      <div className="fields nodrag nowheel nopan">
-        {upload && (
-          <>
-            <label className="slot">
-              <Upload size={14} />
-              <span>{names[asset] || "Chọn tệp"}</span>
-              <input
-                type="file"
-                hidden
-                aria-label={title[kind]}
-                accept={
-                  still
-                    ? "image/jpeg,image/png,image/webp"
-                    : id === "video"
-                      ? "image/jpeg,image/png,image/webp,video/mp4"
-                      : "video/mp4"
-                }
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) pick(asset, f);
-                  e.target.value = "";
-                }}
-              />
-            </label>
-            <div className="media">
-              {urls[asset] ? (
-                still || (id === "video" && Boolean(data.still)) ? (
-                  <img
-                    alt={id === "video" ? "Ảnh người mẫu" : title[kind]}
-                    src={urls[asset]}
-                  />
-                ) : standalone &&
-                  names[asset]?.startsWith("Mẫu · ") &&
-                  !playing ? (
-                  <button
-                    className="poster"
-                    title="Phát video mẫu"
-                    onClick={() => play(true)}
-                  >
-                    <img src={demo[asset + "Poster"]} alt={title[kind]} />
-                    <Play fill="currentColor" size={28} />
-                  </button>
-                ) : (
-                  <video
-                    autoPlay={playing}
-                    key={urls[asset]}
-                    src={urls[asset]}
-                    poster={
-                      !names[asset]?.startsWith("Mẫu · ")
-                        ? undefined
-                        : demo[asset + "Poster"]
-                    }
-                    preload="metadata"
-                    muted
-                    loop
-                    playsInline
-                    controls
-                  />
-                )
-              ) : (
-                <label className="placeholder">
-                  <I size={30} />
-                  {id === "product"
-                    ? "Chọn ảnh trang phục"
-                    : id === "background"
-                      ? "Chọn ảnh nền"
-                      : "Chọn video MP4"}
-                  <input
-                    hidden
-                    type="file"
-                    accept={
-                      still ? "image/jpeg,image/png,image/webp" : "video/mp4"
-                    }
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) pick(asset, f);
-                    }}
-                  />
-                </label>
-              )}
-            </div>
-          </>
+            title={"Nối " + title[kind]}
+            style={{ color: portColor(id) }}
+          >
+            <I size={14} />
+          </Handle>
         )}
-        {id === "matte" && (
-          <button onClick={() => swap("zone")} className="minor">
-            <Scan size={14} />
-            Dùng vùng cố định
-          </button>
+        {ports.map((p, i) => {
+          const P = portIcons[p];
+          return (
+            <Handle
+              key={p}
+              type="target"
+              id={p}
+              position={Position.Left}
+              title={portNames[p]}
+              style={{
+                color: colors[p],
+                top: id === "tryon" ? 330 + i * 52 : 28,
+              }}
+            >
+              <P size={id === "tryon" ? 19 : 14} />
+            </Handle>
+          );
+        })}
+        {upload && (
+          <div className="card">
+            <input
+              id={"file-" + id}
+              type="file"
+              hidden
+              aria-label={title[kind]}
+              accept={
+                image || (id === "video" && wan)
+                  ? "image/jpeg,image/png,image/webp"
+                  : id === "video"
+                    ? "image/jpeg,image/png,image/webp,video/mp4"
+                    : "video/mp4"
+              }
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) t.pick(asset, f);
+                e.target.value = "";
+              }}
+            />
+            {!url ? (
+              <label className="placeholder" htmlFor={"file-" + id}>
+                <I size={30} />
+                {id === "product"
+                  ? "Chọn ảnh trang phục"
+                  : id === "background"
+                    ? "Chọn ảnh nền"
+                    : id === "video"
+                      ? wan
+                        ? "Chọn ảnh người mẫu"
+                        : "Chọn ảnh hoặc video MP4"
+                      : isRef(id)
+                        ? "Chọn giày, túi, đạo cụ…"
+                        : "Chọn video mask MP4"}
+                {(id === "background" || isRef(id)) && <small>Tùy chọn</small>}
+              </label>
+            ) : still ? (
+              <img
+                draggable={false}
+                alt={id === "video" ? "Ảnh người mẫu" : title[kind]}
+                src={url}
+              />
+            ) : standalone && sampled && !playing ? (
+              <button
+                className="poster"
+                title="Phát video mẫu"
+                onClick={() => play(true)}
+              >
+                <img src={demo[asset + "Poster"]} alt={title[kind]} />
+                <Play fill="currentColor" size={28} />
+              </button>
+            ) : (
+              <video
+                className="nodrag"
+                autoPlay={playing}
+                key={url}
+                src={url}
+                poster={sampled ? demo[asset + "Poster"] : undefined}
+                preload="metadata"
+                muted
+                loop
+                playsInline
+                controls
+              />
+            )}
+          </div>
         )}
         {id === "zone" && (
-          <>
+          <div className="card fields nodrag nowheel nopan">
             {["Trái", "Trên", "Phải", "Dưới"].map((name, i) => (
               <label className="widget" key={name}>
                 {name}
@@ -533,14 +784,15 @@ function Block({ id, data, selected }: NodeProps) {
                 {c.roi[i]}%
               </label>
             ))}
-            <button className="minor" onClick={() => swap("matte")}>
+            <button className="minor" onClick={() => t.swap("matte")}>
               Dùng video mask
             </button>
-          </>
+          </div>
         )}
         {id === "clip" && (
-          <>
-            {numeric("start (s)", "start", 0, 600)}
+          <div className="card fields nodrag nowheel nopan">
+            <Numeric label="start (s)" min={0} max={600} value={c.start}
+              onChange={(start) => patch({ start })} />
             <label className="widget">
               frames
               <select
@@ -552,90 +804,65 @@ function Block({ id, data, selected }: NodeProps) {
                 ))}
               </select>
             </label>
-            <div className="sub">{(c.frames / 16).toFixed(2)} s · 16 fps</div>
-          </>
+            <small>{(c.frames / 16).toFixed(2)} s · 16 fps</small>
+          </div>
         )}
-        {id === "text" && (
-          <textarea
-            aria-label="Prompt"
-            rows={5}
-            maxLength={1500}
-            value={c.prompt}
-            onChange={(e) => patch({ prompt: e.target.value })}
-          />
-        )}
-        {id === "tryon" && (
-          <>
-            <label className="widget">
-              model
-              <select
-                aria-label="Model"
-                value={c.model}
-                onChange={(e) => patch({ model: e.target.value })}
-              >
-                <option value="1.3B">Wan 2.1 VACE 1.3B</option>
-                <option value="14B">Wan 2.1 VACE 14B</option>
-              </select>
-            </label>
-            <label className="widget">
-              max size
-              <select
-                aria-label="Khung xử lý"
-                value={c.size}
-                onChange={(e) => patch({ size: e.target.value })}
-              >
-                <option value="compact">288 × 512</option>
-                <option value="standard">480 × 720</option>
-              </select>
-            </label>
-            {numeric("seed", "seed", 0, 2147483647)}
-            {numeric("steps", "steps", 4, 50)}
-            <div className="widget">
-              cfg<span>5.0</span>
-            </div>
-            <div className="widget">
-              sampler<span>uni_pc</span>
-            </div>
-            <div className="widget">
-              scheduler<span>simple</span>
-            </div>
-            <div className="sub">
-              <Cpu size={14} />
-              {c.model === "1.3B" ? "1.3B · Thử nghiệm" : "14B · Cần GPU lớn"}
-            </div>
-          </>
-        )}
-        {id === "export" && (
-          <>
-            <div className="widget">
-              format<span>MP4 / H.264</span>
-            </div>
-            <div className="widget">
-              fps<span>16</span>
-            </div>
-            <div className="media">
-              {result ? (
-                <video controls playsInline src={result} />
-              ) : (
-                <div className="placeholder">
-                  <Clapperboard size={30} />
-                  {status || "Chưa có kết quả"}
-                  <small>
-                    {standalone
-                      ? "Bản mẫu ngoại tuyến"
-                      : "MP4 · Không âm thanh"}
-                  </small>
+        {shows && (
+          <div className="card output">
+            {result ? (
+              <video className="nodrag" controls playsInline src={result} />
+            ) : photo ? (
+              <>
+                <img
+                  draggable={false}
+                  alt="Ảnh ghép"
+                  src={`/api/jobs/${photo.id}/image`}
+                />
+                <div className="approve nodrag">
+                  <span>
+                    {status ||
+                      (photo.ai
+                        ? "Kiểm tra mặt, tay, trang phục rồi tạo video."
+                        : "Mô phỏng CPU · chưa ghép ảnh")}
+                  </span>
+                  <button disabled={t.locked} onClick={t.redo}>
+                    Làm lại ảnh
+                  </button>
+                  <button className="primary" disabled={t.locked} onClick={t.run}>
+                    Duyệt & tạo video
+                  </button>
                 </div>
-              )}
-            </div>
-            {result && (
-              <a className="minor" href={result} download="fashion.mp4">
-                {status} ↓
-              </a>
+              </>
+            ) : (
+              <div className="placeholder">
+                <Clapperboard size={40} />
+                {status || "Chưa có kết quả"}
+                <small>
+                  {standalone ? "Bản mẫu ngoại tuyến" : "MP4 · Không âm thanh"}
+                </small>
+              </div>
             )}
-          </>
+          </div>
         )}
       </div>
+      {upload && url && (
+        <label className="tag nodrag" htmlFor={"file-" + id} title="Đổi tệp">
+          <Upload size={12} />
+          <span>{names[asset]}</span>
+        </label>
+      )}
+      {id === "matte" && (
+        <button onClick={() => t.swap("zone")} className="minor nodrag">
+          <Scan size={14} />
+          Dùng vùng cố định
+        </button>
+      )}
+      {shows && result && (
+        <a className="minor nodrag" href={result} download="fashion.mp4">
+          {status} ↓
+        </a>
+      )}
+      {id === "tryon" && <Composer t={t} still={Boolean(data.still)} />}
     </div>
   );
 }
@@ -676,6 +903,9 @@ export default function Studio() {
   const [cfg, setCfg] = useState<Conf>(initial.settings),
     [tab, setTab] = useState("video"),
     [epoch, reset] = useState(0);
+  const [out, setOutState] = useState<Out>(initial.out || outInit);
+  const setOut = (o: Partial<Out>) => setOutState((old) => ({ ...old, ...o }));
+  const wan = out.pipe === "wan";
   const [info, setInfo] = useState<{ engine: string; ffmpeg: boolean }>(),
     [msg, message] = useState(""),
     [files, setFiles] = useState<Partial<Record<Asset, File>>>({});
@@ -757,6 +987,11 @@ export default function Studio() {
     apply(preset("matte"));
   }
   function choose(k: Asset, f?: File) {
+    if (isRef(k)) {
+      setFiles((old) => ({ ...old, [k]: f }));
+      message("");
+      return;
+    }
     setSampleOn(false);
     storage.set("fashion.edited", "yes");
     if (!busy && job) {
@@ -784,11 +1019,19 @@ export default function Studio() {
     product =
       useURL(files.product) || (!removed.product ? demo.product : undefined),
     matte = useURL(files.matte) || (!removed.matte ? demo.matte : undefined),
-    background = useURL(files.background);
+    background = useURL(files.background),
+    ref1 = useURL(files.ref1),
+    ref2 = useURL(files.ref2),
+    ref3 = useURL(files.ref3);
+  // VACE has no extra references, and its background card may stay empty.
+  const skips = (id: string) =>
+    isRef(id) || (id === "background" && !files.background);
+  const vaceNodes = nodes.filter((n) => !skips(n.id)),
+    vaceEdges = edges.filter((e) => !skips(e.source));
   const graph = {
     version: 1,
-    nodes: ids,
-    edges: edges.map((e) => [e.source, e.target, e.targetHandle]),
+    nodes: vaceNodes.map((n) => n.id),
+    edges: vaceEdges.map((e) => [e.source, e.target, e.targetHandle]),
     settings: {
       ...cfg,
       prompt:
@@ -797,17 +1040,21 @@ export default function Studio() {
     },
   };
   const doc = {
-    ...graph,
+    version: 1,
+    nodes: ids,
+    edges: edges.map((e) => [e.source, e.target, e.targetHandle]),
     settings: cfg,
-    layout: Object.fromEntries(nodes.map((n) => [n.id, n.position])),
+    out,
+    // "layout" held positions for the old, smaller nodes.
+    cards: Object.fromEntries(nodes.map((n) => [n.id, n.position])),
   };
   const patch = (s: Partial<Conf>) => setCfg((c) => ({ ...c, ...s }));
   useEffect(() => {
     message("");
-  }, [edges, cfg, files]);
+  }, [edges, cfg, out, files]);
   useEffect(() => {
     storage.set("fashion.v1", JSON.stringify(doc));
-  }, [nodes, edges, cfg]);
+  }, [nodes, edges, cfg, out]);
   useEffect(() => {
     if (standalone) return;
     fetch("/api/info")
@@ -816,6 +1063,8 @@ export default function Studio() {
         setInfo(i);
         // The A100 machine only runs the look → video flow.
         if (i.engine === "fashion") setTab("look");
+        if (i.engine === "fashion") setOut({ pipe: "wan" });
+        if (i.engine === "comfy") setOut({ pipe: "vace" });
       })
       .catch(() => message("Mất kết nối với Studio API."));
   }, []);
@@ -854,6 +1103,15 @@ export default function Studio() {
     setNodes(p.nodes);
     setEdges(p.edges);
     setCfg(p.settings);
+    // The engine on this machine decides the flow, whatever a file says.
+    if (p.out)
+      setOut(
+        info?.engine === "comfy"
+          ? { ...p.out, pipe: "vace" }
+          : info?.engine === "fashion"
+            ? { ...p.out, pipe: "wan" }
+            : p.out,
+      );
     reset((x) => x + 1);
     message("");
   }
@@ -876,7 +1134,7 @@ export default function Studio() {
   async function run() {
     message("");
     for (const id of assets)
-      if (has(id) && !files[id]) {
+      if (has(id) && !skips(id) && !files[id]) {
         message("Hãy chọn " + title[id].toLowerCase() + ".");
         return;
       }
@@ -889,7 +1147,7 @@ export default function Studio() {
       return;
     const body = new FormData();
     body.set("graph", JSON.stringify(graph));
-    for (const [k, v] of Object.entries(files)) if (has(k) && v) body.set(k, v);
+    for (const [k, v] of Object.entries(files)) if (has(k) && !skips(k) && v) body.set(k, v);
     setJob({ id: "", status: "sending" });
     // One id per click: a resend after a lost response gets the same job back.
     const headers = { "X-Studio": "1", "X-Request-Id": crypto.randomUUID() };
@@ -939,8 +1197,11 @@ export default function Studio() {
   }
   const drop = (id: Kind) => {
     remember();
-    setNodes((ns) => ns.filter((n) => n.id !== id));
-    setEdges((es) => es.filter((e) => e.target !== id && e.source !== id));
+    const gone = id === "tryon" ? [id, ...inCard] : [id];
+    setNodes((ns) => ns.filter((n) => !gone.includes(n.id)));
+    setEdges((es) =>
+      es.filter((e) => !gone.includes(e.target) && !gone.includes(e.source)),
+    );
   };
   const open = (id: string) => {
     setQuery("");
@@ -954,7 +1215,18 @@ export default function Studio() {
         mask(id as "zone" | "matte");
       else {
         remember();
-        setNodes((ns) => [...ns, node(id)]);
+        // A new input goes straight to its free port on the result card.
+        const port = outputs[id] || (id === "video" ? "video" : "");
+        const wire =
+          has("tryon") &&
+          port &&
+          (port === "refs" ||
+            !edges.some((e) => e.target === "tryon" && e.targetHandle === port))
+            ? [edge(id, "tryon", port)]
+            : [];
+        const next = absorb([...nodes, node(id)], [...edges, ...wire]);
+        setNodes(next.nodes);
+        setEdges(next.edges);
       }
       reset((x) => x + 1);
     }
@@ -972,14 +1244,14 @@ export default function Studio() {
       if (seen.has(id)) return "";
       seen.add(id);
       for (const port of Object.keys(sockets[id] || {})) {
-        const links = edges.filter(
+        const links = vaceEdges.filter(
           (e) => e.target === id && e.targetHandle === port,
         );
         // Prompt and background are optional ports.
-        if ((port === "prompt" || port === "background") && !links.length)
+        if (["prompt", "background", "refs"].includes(port) && !links.length)
           continue;
         if (links.length !== 1)
-          return titles[id as Kind] + " cần một dây ở cổng " + port + ".";
+          return titles[has("tryon") && id === "clip" ? "tryon" : (id as Kind)] + " cần một dây ở cổng " + port + ".";
         const err = visit(links[0].source);
         if (err) return err;
       }
@@ -987,7 +1259,7 @@ export default function Studio() {
     }
     const err = visit("export");
     if (err) return err;
-    if (seen.size !== nodes.length)
+    if (seen.size !== vaceNodes.length)
       return "Có node rời. Nối hoặc xóa trước khi chạy.";
     if (
       !Number.isInteger(cfg.steps) ||
@@ -1030,7 +1302,7 @@ export default function Studio() {
       return;
     }
     for (const k of assets)
-      if (has(k) && !urls[k]) {
+      if (has(k) && !skips(k) && !urls[k]) {
         message("Thiếu " + title[k]);
         return;
       }
@@ -1045,11 +1317,94 @@ export default function Studio() {
       "Đồ thị hợp lệ. Bản HTML chỉ kiểm tra kết nối và tham số. Dùng notebook T4 hoặc Studio có GPU để render.",
     );
   }
+  const [look, setLook] = useState<Job | null>(null),
+    [shot, setShot] = useState<Job | null>(null),
+    [lookKey, setLookKey] = useState("");
+  usePoll(look, setLook);
+  usePoll(shot, setShot);
+  const wanBusy = !ended(look) || !ended(shot);
+  const linked = (id: string) =>
+    edges.some(
+      (e) =>
+        e.source === id &&
+        (e.target === "tryon" || (id === "video" && e.target === "clip")),
+    );
+  // Whatever the look was made from. A different key means the look is stale.
+  const keyOf = (seed: number) =>
+    JSON.stringify([
+      cfg.prompt.trim(),
+      seed,
+      assets
+        .filter((k) => k !== "matte" && linked(k) && files[k])
+        .map((k) => [k, files[k]!.name, files[k]!.size, files[k]!.lastModified]),
+    ]);
+  const fresh = lookKey === keyOf(cfg.seed);
+  async function makeLook(seed: number) {
+    const body = new FormData();
+    body.set("settings", JSON.stringify({ seed, scene: cfg.prompt.trim() }));
+    body.set("person", files.video!);
+    body.set("garment", files.product!);
+    if (linked("background") && files.background)
+      body.set("background", files.background);
+    for (const k of refs) if (linked(k) && files[k]) body.append("refs", files[k]!);
+    setShot(null);
+    setLookKey(keyOf(seed));
+    setLook({ id: "", status: "sending" });
+    try {
+      setLook({ id: await post("/api/looks", body), status: "queued" });
+    } catch (e) {
+      setLook(null);
+      message(String(e));
+    }
+  }
+  async function makeShot() {
+    const { pipe, motion, ...rest } = out;
+    const body = new FormData();
+    body.set(
+      "settings",
+      JSON.stringify({
+        ...rest,
+        seed: cfg.seed,
+        ...(motion.trim() ? { motion: motion.trim() } : {}),
+      }),
+    );
+    setShot({ id: "", status: "sending" });
+    try {
+      setShot({
+        id: await post(`/api/looks/${look!.id}/clips`, body),
+        status: "queued",
+      });
+    } catch (e) {
+      setShot(null);
+      message(String(e));
+    }
+  }
+  async function runWan(seed = cfg.seed, again = false) {
+    message("");
+    if (standalone)
+      return message("Bản HTML chỉ thử giao diện. Mở Studio để tạo video.");
+    if (!has("tryon")) return message("Thêm node Try-On để nhận kết quả.");
+    for (const [k, name] of [
+      ["video", "ảnh người mẫu"],
+      ["product", "ảnh trang phục"],
+    ] as const)
+      if (!linked(k) || !files[k]) return message(`Chọn và nối ${name}.`);
+    if (!files.video!.type.startsWith("image/"))
+      return message("Luồng này cần ảnh người mẫu, không phải video.");
+    if (!Number.isInteger(seed) || seed < 0 || seed > 2147483647)
+      return message("Kiểm tra lại seed.");
+    if (!again && fresh && look?.status === "done") return makeShot();
+    return makeLook(seed);
+  }
+  const go = () => (wan ? runWan() : submitFlow());
   const urls = {
     video,
     matte,
     product,
     background,
+    ref1,
+    ref2,
+    ref3,
   };
   const names = Object.fromEntries(
     assets.map((k) => [
@@ -1061,12 +1416,11 @@ export default function Studio() {
               video: "video.mp4",
               matte: "mask.mp4",
               product: "vay-hong.png",
-              background: "nen.png",
-            }[k]
+            }[k as string]
           : ""),
     ]),
   );
-  const tools: Tools = {
+  const tools = {
     cfg,
     patch,
     pick: (id, f) => {
@@ -1086,8 +1440,68 @@ export default function Studio() {
       : job
         ? states[job.status]
         : "",
-  };
-  const runLabel = busy ? states[job!.status] : isAI ? "Chạy GPU" : "Kiểm tra";
+  } as Tools;
+  const step = !ended(shot) ? shot : !ended(look) ? look : null,
+    failed = [shot, look].find((j) => j?.status === "failed");
+  const runLabel = wan
+    ? step
+      ? words[step.status]
+      : fresh && look?.status === "done"
+        ? "Tạo video"
+        : "Tạo ảnh ghép"
+    : busy
+      ? states[job!.status]
+      : isAI
+        ? "Chạy GPU"
+        : "Kiểm tra";
+  const locked =
+    (wan ? wanBusy || info?.engine === "comfy" : busy) ||
+    (!standalone && !info?.ffmpeg);
+  if (wan)
+    Object.assign(tools, {
+      result:
+        fresh && shot?.status === "done" ? `/api/jobs/${shot.id}/video` : "",
+      status: step
+        ? words[step.status] + (step.log ? " · " + step.log : "")
+        : failed
+          ? "Lỗi · " + failed.error
+          : shot?.status === "done" && fresh
+            ? shot.ai
+              ? "Tải MP4 AI"
+              : "Tải clip mô phỏng · chưa có chuyển động"
+            : look && !fresh
+              ? "Đầu vào đã đổi. Tạo lại ảnh ghép."
+              : "",
+    });
+  const nextRef = refs.find((r) => !has(r));
+  Object.assign(tools, {
+    has,
+    focus: insert,
+    addRef: nextRef && has("tryon") ? () => insert(nextRef) : undefined,
+    linked,
+    out,
+    setOut,
+    engine: info?.engine,
+    look: fresh || !ended(look) ? look : null,
+    shot,
+    redo: () => {
+      const seed = cfg.seed < 2147483647 ? cfg.seed + 1 : 0;
+      patch({ seed });
+      runWan(seed, true);
+    },
+    run: go,
+    runLabel,
+    locked,
+  });
+  const hides = (id: string) =>
+    (has("tryon") && inCard.includes(id)) ||
+    (wan ? id === "zone" || id === "matte" : isRef(id));
+  const links = edges.map((e) =>
+    // The clip step lives in the Try-On card, so its input wire ends there.
+    hides("clip") && e.target === "clip"
+      ? { ...e, target: "tryon" }
+      : { ...e, hidden: hides(e.source) || hides(e.target) },
+  );
   const fit = () =>
     flow?.fitView({ padding: 0.1, maxZoom: 1.3, duration: 250 });
   useEffect(() => {
@@ -1103,7 +1517,7 @@ export default function Studio() {
       if (e.ctrlKey || e.metaKey) {
         if (e.key === "Enter") {
           e.preventDefault();
-          if (!busy && (standalone || info?.ffmpeg)) submitFlow();
+          if (!locked) go();
         }
         if (e.key.toLowerCase() === "z") {
           e.preventDefault();
@@ -1205,8 +1619,8 @@ export default function Studio() {
           {tab === "flow" && (
             <button
               className="run"
-              disabled={busy || (!standalone && !info?.ffmpeg)}
-              onClick={submitFlow}
+              disabled={locked}
+              onClick={go}
               title="Ctrl / Cmd + Enter"
             >
               <Play fill="currentColor" size={15} />
@@ -1245,10 +1659,10 @@ export default function Studio() {
             <div className="strip">
               <span className="crumb">
                 <Workflow size={16} />{" "}
-                {has("tryon") ? "Video Try-On" : "Video Clip"}{" "}
+                {wan ? "Ảnh → Video" : has("tryon") ? "Video Try-On" : "Video Clip"}{" "}
                 <small>
                   {" "}
-                  / {has("tryon") ? "VACE " + cfg.model : "FFmpeg"}
+                  / {wan ? "Qwen + Wan 2.2" : has("tryon") ? "VACE " + cfg.model : "FFmpeg"}
                 </small>
               </span>
               <div className="row">
@@ -1286,17 +1700,17 @@ export default function Studio() {
               }}
             >
               <ReactFlow
-                key={epoch}
+                key={epoch + out.pipe}
                 nodes={nodes.map((n) => ({
                   ...n,
+                  hidden: hides(n.id),
                   data: {
                     t: tools,
                     still: files.video?.type.startsWith("image/"),
                   },
                 }))}
-                edges={edges}
+                edges={links}
                 nodeTypes={nodeTypes}
-                edgeTypes={edgeTypes}
                 onInit={setFlow}
                 onNodeClick={(_, n) => {
                   if (zoom < 0.59)
@@ -1313,8 +1727,10 @@ export default function Studio() {
                   message("");
                 }}
                 onNodeDragStart={remember}
-                onBeforeDelete={async () => {
-                  remember();
+                onBeforeDelete={async (gone) => {
+                  // drop() also removes the steps held inside the Try-On card.
+                  if (gone.nodes.some((n) => n.id === "tryon")) drop("tryon");
+                  else remember();
                   return true;
                 }}
                 onNodesChange={onNodesChange}
@@ -1342,7 +1758,11 @@ export default function Studio() {
                     c.source as Kind,
                   )
                 }
-                onConnect={(c) => {
+                onConnect={(link) => {
+                  const c =
+                    hides("clip") && link.source === "video"
+                      ? { ...link, target: "clip" }
+                      : link;
                   remember();
                   setEdges((es) =>
                     addEdge(
@@ -1350,7 +1770,8 @@ export default function Studio() {
                       es.filter(
                         (e) =>
                           e.target !== c.target ||
-                          e.targetHandle !== c.targetHandle,
+                          e.targetHandle !== c.targetHandle ||
+                          (c.targetHandle === "refs" && e.source !== c.source),
                       ),
                     ),
                   );
@@ -1358,10 +1779,10 @@ export default function Studio() {
                 }}
               >
                 <Background
-                  variant={BackgroundVariant.Lines}
+                  variant={BackgroundVariant.Dots}
                   gap={24}
-                  lineWidth={0.8}
-                  color="#27282c"
+                  size={1.2}
+                  color="#24262b"
                 />
                 {map && (
                   <MiniMap
@@ -1430,6 +1851,7 @@ export default function Studio() {
                         onChange={(e) => setQuery(e.target.value)}
                       />
                       {kinds
+                        .filter((k) => k !== "text" && !hides(k))
                         .filter((k) =>
                           (title[k] + " " + titles[k])
                             .toLowerCase()
@@ -1467,10 +1889,35 @@ export default function Studio() {
                         </a>
                       )}
 
-                      <button onClick={() => change(preset("matte"))}>
+                      <button
+                        onClick={() =>
+                          change({
+                            ...preset("zone"),
+                            settings: { ...init, prompt: "" },
+                            out: { ...outInit },
+                          })
+                        }
+                      >
+                        Nhiều ảnh → Video
+                      </button>
+                      <button
+                        onClick={() =>
+                          change({
+                            ...preset("matte"),
+                            out: { ...outInit, pipe: "vace" },
+                          })
+                        }
+                      >
                         T4 · Video mask
                       </button>
-                      <button onClick={() => change(preset("zone"))}>
+                      <button
+                        onClick={() =>
+                          change({
+                            ...preset("zone"),
+                            out: { ...outInit, pipe: "vace" },
+                          })
+                        }
+                      >
                         Vùng cố định
                       </button>
                       <button
@@ -1486,6 +1933,7 @@ export default function Studio() {
                               edge("clip", "export", "video"),
                             ],
                             settings: { ...init },
+                            out: { ...outInit, pipe: "vace" },
                           })
                         }
                       >
@@ -1536,8 +1984,8 @@ export default function Studio() {
                   {panel === "help" && (
                     <>
                       <p>
-                        Kéo thanh tiêu đề để di chuyển node. Kéo chấm bên phải
-                        tới cổng bên trái cùng màu. Chọn dây hoặc node, nhấn
+                        Kéo thẻ để di chuyển. Kéo biểu tượng bên phải thẻ tới
+                        cổng cùng màu bên trái thẻ kết quả. Chọn dây hoặc node, nhấn
                         Delete để xóa.
                       </p>
                       <p>
@@ -1569,16 +2017,25 @@ export default function Studio() {
             </div>
             <div className="foot">
               <span>
-                {nodes.length} nodes　{edges.length} links
+                {nodes.filter((n) => !hides(n.id)).length} nodes　
+                {links.filter((e) => !e.hidden).length} links
               </span>
               <span>
                 {standalone
                   ? "Mô phỏng UI · Chưa kết nối GPU"
-                  : job
-                    ? states[job.status]
-                    : "Sẵn sàng"}
+                  : wan
+                    ? step
+                      ? tools.status
+                      : "Sẵn sàng"
+                    : job
+                      ? states[job.status]
+                      : "Sẵn sàng"}
               </span>
-              <span>16 fps　{cfg.frames} frames</span>
+              <span>
+                {wan
+                  ? `${out.fps} fps　${out.seconds} s`
+                  : `16 fps　${cfg.frames} frames`}
+              </span>
             </div>
           </div>
         </div>
@@ -1607,7 +2064,7 @@ export default function Studio() {
           message={message}
           switchMask={mask}
           ai={isAI}
-          result={tools.result}
+          result={result ? "/api/jobs/" + result + "/video" : ""}
           job={job}
           stateText={job ? states[job.status] : ""}
           config={doc}

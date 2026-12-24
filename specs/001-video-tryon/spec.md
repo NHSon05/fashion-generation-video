@@ -8,7 +8,8 @@ Là người làm video sản phẩm, tôi muốn đưa ảnh người mẫu và
 2. Chỉ tạo video từ ảnh thử đồ đã tạo xong và đã duyệt. Đổi ảnh, prompt thay đồ, seed hoặc số bước bỏ ảnh đã duyệt.
 3. Một job tại một thời điểm, gửi lại cùng `X-Request-Id` không tạo job mới. Trên CPU cả hai bước là bản mô phỏng `ai=false`.
 4. Duyệt ảnh: đúng màu, phom, cổ áo, dây vai, đường may, chất liệu, độ dài; mặt, tóc, tay và tư thế giữ nguyên. Duyệt video: trang phục không đổi theo thời gian, tay không méo, nền không nhấp nháy. Chuyển động do prompt tạo mới, không yêu cầu khớp video gốc.
-5. Studio chỉ mở qua proxy riêng của Colab hoặc localhost, không có cổng công khai.
+5. Tab Workflow nhận ảnh người mẫu, ảnh trang phục, tùy chọn ảnh nền và tối đa ba ảnh khác, cùng prompt, thời lượng 1–5 giây, fps và chất lượng. Vẫn duyệt ảnh ghép trước khi tạo video. Chưa nhận video chuyển động: Wan2.2 I2V không đọc được, cần engine Wan2.2-Animate.
+6. Studio chỉ mở qua proxy riêng của Colab hoặc localhost, không có cổng công khai.
 
 ## Phương án phụ · VACE trên video gốc
 

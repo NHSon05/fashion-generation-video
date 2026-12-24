@@ -51,9 +51,13 @@ PACKAGES = [
 ]
 
 
+MAX_REFS = 3  # Qwen's model card reports its best results with 1 to 3 images in total
+
+
 class Look(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    edit: str = Field(default=EDIT, min_length=1, max_length=1500)
+    edit: str = Field(default=EDIT, min_length=1, max_length=1500)  # replaces the whole instruction
+    scene: str = Field(default="", max_length=1500)  # added to the built-in instruction
     seed: int = Field(default=42, ge=0, le=2**31 - 1)
     steps: Literal[20, 30, 40] = 30
 
@@ -62,7 +66,41 @@ class Clip(BaseModel):
     model_config = ConfigDict(extra="forbid")
     motion: str = Field(default=MOTION, min_length=1, max_length=1500)
     profile: Literal["test", "3s", "3s_HQ"] = "test"
+    seconds: Literal[1, 2, 3, 4, 5] | None = None  # None keeps the profile's length
+    fps: Literal[16, 24, 32] = 16  # Wan renders 16 fps; higher rates are interpolated
     seed: int = Field(default=42, ge=0, le=2**31 - 1)
+
+
+def instruction(cfg, images):
+    """Tell Qwen what each numbered image is for. images: person, garment, then background/refN."""
+    if cfg.edit != EDIT:
+        return cfg.edit
+    extra = [i for i, name in enumerate(images, 1) if name.startswith("ref")]
+    if len(images) == 2:
+        text = EDIT
+    else:
+        text = (
+            "Edit only the adult model in image 1. Dress them in the garment from image 2, replacing their outfit. "
+            "Preserve the garment's exact color, neckline, straps, seams, fabric and length. Keep their face, hair, "
+            "natural hands, posture, proportions and feet unchanged. "
+        )
+        if "background" in images:
+            text += (f"Place them in the setting from image {images.index('background') + 1}, matching its light, "
+                     "perspective and contact shadows. ")
+        else:
+            text += "Keep the framing, background and light unchanged. "
+        if extra:
+            text += ("Add the items from " + " and ".join(f"image {i}" for i in extra) +
+                     " naturally, keeping their exact design, colors and printed text.")
+        else:
+            text += "No extra garments or accessories."
+    return text.strip() + (" " + cfg.scene.strip() if cfg.scene.strip() else "")
+
+
+def shape(cfg):
+    """Width, height, frames at 16 fps and Wan steps for a clip."""
+    w, h, f, steps = PROFILES[cfg.profile]
+    return w, h, cfg.seconds * 16 + 1 if cfg.seconds else f, steps
 
 
 def tag(*parts):
@@ -214,22 +252,22 @@ def worker(d, source, cfg, env, report, python=None, cwd=None, limit=None):
         raise RuntimeError("Model dừng (mã " + str(code) + "): " + (tail.strip().splitlines() or [""])[-1][:200])
 
 
-def look(t, cfg, report):
+def look(t, cfg, images, report):
     root = models()
     env = deps("qwen")
     fetch(root / "qwen", MANIFEST["qwen"], 4_000_000_000)
-    worker(t, QWEN_SRC, dict(MODEL=str(root / "qwen"), PERSON=str(t / "person"), GARMENT=str(t / "garment"),
-                             EDIT=cfg.edit, SEED=cfg.seed, N=cfg.steps, OUT=str(t / "look.png")), env, report)
+    worker(t, QWEN_SRC, dict(MODEL=str(root / "qwen"), IMAGES=[str(t / name) for name in images],
+                             EDIT=instruction(cfg, images), SEED=cfg.seed, N=cfg.steps, OUT=str(t / "look.png")), env, report)
 
 
 def clip(t, cfg, report):
     root = models()
-    w, h, f, steps = PROFILES[cfg.profile]
+    w, h, f, steps = shape(cfg)
     env = deps("wan")
     fetch(root / "wan", MANIFEST["wan"], 3_000_000_000)
     # Step cache keyed by inputs: a rerun after a crash continues from the saved steps.
     look_sha = hashlib.sha256((t / "look.png").read_bytes()).hexdigest()
-    cache = root / "steps" / tag(cfg.model_dump(), look_sha, WAN_SRC)
+    cache = root / "steps" / tag(cfg.model_dump(exclude={"fps"}), look_sha, WAN_SRC)
     cache.parent.mkdir(exist_ok=True)
     worker(t, WAN_SRC, dict(W=w, H=h, F=f, STEPS=steps, SEED=cfg.seed, PROMPT=cfg.motion, NEG=NEG,
                             START=str(t / "look.png"), OUT=str(t / "draft.mp4"), CACHE=str(cache)),

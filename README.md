@@ -86,7 +86,7 @@ Màn hình mặc định là Thay đồ. Tab Workflow giữ lại trình dựng 
 
 ## 2. Dựng workflow
 
-Mở Workflow. Kéo dây từ phía phải của node vào chấm bên trái đúng kiểu, chọn dây hoặc node rồi bấm Delete để xóa. Mỗi loại dùng một lần. Cấu hình lưu vào localStorage trên trình duyệt. Chọn Lưu JSON trước khi chuyển máy hoặc cổng kết nối. Không nhúng video, ảnh hoặc thông tin SSH vào JSON.
+Mở Workflow. Mặc định là luồng nhiều ảnh → video: chọn ảnh người mẫu, trang phục, nền và ảnh khác, nhập prompt, chọn thời lượng, fps, chất lượng rồi bấm **Tạo ảnh ghép**, duyệt và tạo video. Đổi model sang VACE để sửa trên video gốc. Kéo dây từ biểu tượng bên phải thẻ vào cổng cùng màu, chọn dây hoặc node rồi bấm Delete để xóa. Mỗi loại dùng một lần. Cấu hình lưu vào localStorage trên trình duyệt. Chọn Lưu JSON trước khi chuyển máy hoặc cổng kết nối. Không nhúng video, ảnh hoặc thông tin SSH vào JSON.
 
 - `workflows/t4.studio.json` dùng mask theo video, 1.3B, 17 frame, 20 bước, seed 42, compact. Tải video, ảnh trang phục và mask khớp video.
 - `workflows/zone.studio.json` dùng vùng chữ nhật cố định theo phần trăm khung hình. Hợp với clip ít chuyển động. Vùng này dễ ăn vào tay hoặc nền.

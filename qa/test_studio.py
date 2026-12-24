@@ -130,7 +130,7 @@ class StudioUI(unittest.TestCase):
         self.open_demo()
         self.p.locator(".t-slider select").select_option("9")
         self.p.get_by_role("navigation").get_by_text("Workflow", exact=True).click()
-        expect(self.p.locator(".block")).to_have_count(7)
+        expect(self.p.locator(".block")).to_have_count(5)
         self.p.get_by_role("navigation").get_by_text("Thay đồ", exact=True).click()
         expect(self.p.locator(".t-slider select")).to_have_value("9")
 
@@ -208,22 +208,122 @@ class StudioUI(unittest.TestCase):
           };""")
         page.goto(self.url)
         page.get_by_role("navigation").get_by_text("Workflow", exact=True).click()
-        page.locator("button.add.tool").click()
-        page.get_by_role("button", name="Load Background").click()
+        page.get_by_label("Model", exact=True).select_option("1.3B")
         bg = page.locator(".n-background")
         expect(bg).to_be_visible()
         for label, name in [("Video gốc", "person.png"), ("Ảnh sản phẩm", "dress.png"), ("Ảnh nền", "beach.png")]:
             self.pick(label, name)
         run = page.get_by_title("Ctrl / Cmd + Enter")
+        page.locator('.react-flow__edge[data-id="background-tryon-background"]').focus()
+        page.keyboard.press("Enter")
+        page.keyboard.press("Delete")
+        expect(page.locator(".react-flow__edge")).to_have_count(3)
         run.click()
         expect(page.get_by_role("status")).to_contain_text("node rời")
         bg.locator(".react-flow__handle.source").drag_to(
             page.locator('.n-tryon .react-flow__handle[data-handleid="background"]'))
-        expect(page.locator(".react-flow__edge")).to_have_count(7)
+        expect(page.locator(".react-flow__edge")).to_have_count(4)
         with page.expect_response(lambda r: r.url.endswith("/api/jobs")) as sent:
             run.click()
         self.assertEqual(sent.value.status, 202, sent.value.text())
         self.assertIn("background", page.evaluate("window.__sent"))
+
+    def test_workflow_composer_sends_full_graph(self):
+        page = self.p
+        page.add_init_script("""
+          // A graph saved before the cards, without a clip node.
+          if (!localStorage['fashion.v1']) localStorage['fashion.v1'] = JSON.stringify({version: 1,
+            nodes: ['video','product','zone','tryon','export'],
+            edges: [['video','tryon','video'],['product','tryon','product'],['zone','tryon','mask'],['tryon','export','video']],
+            settings: {model:'1.3B',seed:42,frames:17,size:'compact',steps:20,start:5,roi:[24,18,76,83],prompt:''},
+            layout: {video: {x: 9000, y: 9000}}});
+          const send = window.fetch;
+          window.fetch = (u, o) => {
+            if (o?.body instanceof FormData) window.__graph = JSON.parse(o.body.get('graph'));
+            return send(u, o);
+          };""")
+        page.goto(self.url)
+        page.get_by_role("navigation").get_by_text("Workflow", exact=True).click()
+        page.get_by_label("Model", exact=True).select_option("1.3B")
+        expect(page.locator(".block")).to_have_count(5)
+        expect(page.locator(".react-flow__edge")).to_have_count(4)
+        self.pick("Video gốc", "person.png")
+        self.pick("Ảnh sản phẩm", "dress.png")
+        card = page.locator(".composer")
+        expect(card.locator(".refs img")).to_have_count(2)
+        card.get_by_label("Prompt").fill("Váy lụa hồng")
+        card.get_by_label("Số khung hình").select_option("9")
+        with page.expect_response(lambda r: r.url.endswith("/api/jobs")) as sent:
+            card.get_by_role("button", name="Kiểm tra").click()
+        self.assertEqual(sent.value.status, 202, sent.value.text())
+        graph = page.evaluate("window.__graph")
+        self.assertEqual(sorted(graph["nodes"]),
+                         ["clip", "export", "product", "text", "tryon", "video", "zone"])
+        self.assertEqual(graph["settings"]["prompt"], "Váy lụa hồng")
+        self.assertEqual((graph["settings"]["frames"], graph["settings"]["start"]), (9, 0))
+        expect(page.locator(".n-tryon .output video")).to_be_visible(timeout=25000)
+        # Deleting the card takes its inner steps along; undo brings all of it back.
+        page.locator(".n-tryon .nodeLabel").click()
+        page.keyboard.press("Delete")
+        expect(page.locator(".block")).to_have_count(4)
+        page.get_by_title("Hoàn tác thao tác với node").click()
+        expect(page.locator(".block")).to_have_count(5)
+        expect(page.locator(".react-flow__edge")).to_have_count(4)
+
+    def test_workflow_many_images_to_video(self):
+        page = self.p
+        page.add_init_script("""
+          const send = window.fetch; window.__sent = [];
+          window.fetch = (u, o) => {
+            if (o?.body instanceof FormData) window.__sent.push([...o.body.entries()].map(([k, v]) => [k, v.name || v]));
+            return send(u, o);
+          };""")
+        page.goto(self.url)
+        page.get_by_role("navigation").get_by_text("Workflow", exact=True).click()
+        run = page.get_by_title("Ctrl / Cmd + Enter")
+        run.click()
+        expect(page.locator(".toast")).to_contain_text("ảnh người mẫu")
+        big = subprocess.check_output([
+            "ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=white:s=300x450",
+            "-frames:v", "1", "-c:v", "png", "-f", "image2pipe", "-"])
+
+        def pick(label, name):
+            page.locator(f'input[aria-label="{label}"]').set_input_files(
+                {"name": name, "mimeType": "image/png", "buffer": big})
+
+        pick("Video gốc", "model.png")
+        pick("Ảnh sản phẩm", "dress.png")
+        pick("Ảnh nền", "beach.png")
+        pick("Ảnh thêm 1", "bag.png")
+        page.get_by_role("button", name="Thêm ảnh tham chiếu").click()
+        pick("Ảnh thêm 2", "shoes.png")
+        expect(page.locator(".react-flow__edge")).to_have_count(5)
+        expect(page.locator(".refs img")).to_have_count(5)
+        page.get_by_label("Prompt", exact=True).fill("Đứng trên bãi biển")
+        page.get_by_label("Chuyển động").fill("Bước tới")
+        page.get_by_label("Thời lượng").select_option("2")
+        page.get_by_label("FPS").select_option("24")
+        run.click()
+        approve = page.get_by_role("button", name="Duyệt & tạo video")
+        expect(approve).to_be_enabled(timeout=20000)
+        sent = page.evaluate("window.__sent")[0]
+        self.assertEqual(sent[1:], [["person", "model.png"], ["garment", "dress.png"], ["background", "beach.png"],
+                                    ["refs", "bag.png"], ["refs", "shoes.png"]])
+        self.assertEqual(json.loads(sent[0][1])["scene"], "Đứng trên bãi biển")
+        # A changed prompt makes the image stale, changing it back restores it.
+        page.get_by_label("Prompt", exact=True).fill("Khác")
+        expect(approve).to_have_count(0)
+        page.get_by_label("Prompt", exact=True).fill("Đứng trên bãi biển")
+        approve.click()
+        expect(page.locator(".n-tryon .output video")).to_be_visible(timeout=30000)
+        cfg = json.loads(page.evaluate("window.__sent")[1][0][1])
+        self.assertEqual((cfg["motion"], cfg["seconds"], cfg["fps"], cfg["profile"]), ("Bước tới", 2, 24, "test"))
+        page.get_by_role("navigation").get_by_text("Thay đồ", exact=True).click()
+        expect(page.locator(".t-right footer")).not_to_contain_text("Clip kiểm tra")
+        page.reload()
+        page.get_by_role("navigation").get_by_text("Workflow", exact=True).click()
+        expect(page.get_by_label("FPS")).to_have_value("24")
+        expect(page.locator(".n-ref2")).to_be_visible()
 
     def test_look_to_video_flow(self):
         page = self.p

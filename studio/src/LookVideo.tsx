@@ -4,7 +4,7 @@ import React, { useEffect, useState } from "react";
 import { Check, Download, ImagePlus, Play, Shirt, User } from "lucide-react";
 
 // Model photo + garment → Qwen look (approve) → Wan clip. Mirrors notebooks/Fashion-TryOn-Colab-A100.ipynb.
-type Job = {
+export type Job = {
   id: string;
   status: string;
   ai?: boolean;
@@ -12,7 +12,7 @@ type Job = {
   log?: string;
   seconds?: number;
 };
-const words: Record<string, string> = {
+export const words: Record<string, string> = {
   sending: "Đang tải lên",
   queued: "Đang đợi",
   preparing: "Kiểm tra ảnh",
@@ -27,9 +27,9 @@ const profiles = {
   "3s": "3s · 320 × 480 · 49 khung",
   "3s_HQ": "3s_HQ · 480 × 720 · 49 khung",
 };
-const ended = (j: Job | null) => !j || ["done", "failed"].includes(j.status);
+export const ended = (j: Job | null) => !j || ["done", "failed"].includes(j.status);
 
-async function post(url: string, body: FormData) {
+export async function post(url: string, body: FormData) {
   // One id per click: a resend after a lost response gets the same job back.
   const headers = { "X-Studio": "1", "X-Request-Id": crypto.randomUUID() };
   for (let tries = 3; ; tries--) {
@@ -50,7 +50,7 @@ async function post(url: string, body: FormData) {
   }
 }
 
-function usePoll(job: Job | null, set: (j: Job) => void) {
+export function usePoll(job: Job | null, set: (j: Job) => void) {
   useEffect(() => {
     if (!job?.id || ended(job)) return;
     let stop = false,

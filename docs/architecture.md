@@ -45,7 +45,7 @@ flowchart TD
 | `gpu/doctor.py`, `gpu/weights.py` | Kiểm tra môi trường và ba trọng số theo `gpu/weights.json` | Chỉ tải khi chủ động dùng `--fetch`. Kiểm tra trước khi chạy không đo VRAM đỉnh |
 | `workflows/`, `tests/`, `specs/` | Cấu hình chạy lại, kiểm thử, tiêu chí chấp nhận | Cố định seed, mốc bắt đầu, mask và đầu vào khi so hai model |
 
-Bố cục, prompt, cấu hình và mã tác vụ gần nhất có thể còn trong trình duyệt. Tệp media được giữ trong phiên. JSON xuất từ Studio có thể chứa `layout`. Khi gửi API, giao diện loại bỏ trường này. Nếu viết client riêng, dùng cấu trúc ở `workflows/t4.studio.json`.
+Bố cục, prompt, cấu hình và mã tác vụ gần nhất có thể còn trong trình duyệt. Tệp media được giữ trong phiên. JSON xuất từ Studio có thể chứa `cards` (vị trí thẻ) và `out` (cấu hình luồng nhiều ảnh → video). Khi gửi API, giao diện loại bỏ các trường này. Nếu viết client riêng, dùng cấu trúc ở `workflows/t4.studio.json`.
 
 ## 3. Hợp đồng API và vòng đời
 
@@ -55,9 +55,9 @@ Bố cục, prompt, cấu hình và mã tác vụ gần nhất có thể còn tr
 | `POST /api/jobs` | Header `X-Studio: 1`, multipart gồm `graph` dạng chuỗi JSON, `video`, `product` nếu thay đồ, `matte` nếu dùng mask video, `background` nếu nối node Ảnh nền (ghép cạnh ảnh trang phục thành một ảnh tham chiếu vì VACE chỉ đọc một ảnh; chỉ có tác dụng trong vùng mask, prompt mô tả vai trò của ảnh). Header `X-Request-Id` (UUID, tùy chọn): gửi lại cùng mã và cùng nội dung trả lại job cũ, khác nội dung trả 409. 202 trả `id` |
 | `GET /api/jobs/{id}` | Giao diện đọc trạng thái khoảng 1,8 giây/lần. 404 nếu không có bản ghi |
 | `GET /api/jobs/{id}/video` | 200 trả MP4 khi hoàn tất, 409 khi chưa có kết quả hoặc job là ảnh thử đồ |
-| `POST /api/looks` | Header `X-Studio: 1`, `X-Request-Id` như trên. Multipart gồm `settings` (JSON: `edit`, `seed`, `steps` 20/30/40), `person`, `garment` (PNG, JPG, WebP, cạnh ≥ 240 px, ≤ 24 MP, ≤ 20 MiB). 202 trả `id` của job `kind=look`. Máy ComfyUI trả 422 |
+| `POST /api/looks` | Header `X-Studio: 1`, `X-Request-Id` như trên. Multipart gồm `settings` (JSON: `scene` nối thêm vào chỉ dẫn có sẵn, hoặc `edit` thay toàn bộ chỉ dẫn, `seed`, `steps` 20/30/40), `person`, `garment`, tùy chọn `background` và tối đa 3 `refs` (PNG, JPG, WebP, cạnh ≥ 240 px, ≤ 24 MP, ≤ 20 MiB). 202 trả `id` của job `kind=look`. Máy ComfyUI trả 422 |
 | `GET /api/jobs/{id}/image` | PNG ảnh thử đồ khi job `look` hoàn tất, 409 nếu chưa có |
-| `POST /api/looks/{id}/clips` | `settings` (JSON: `motion`, `profile` test/3s/3s_HQ, `seed`) cho một job `look` đã xong. 202 trả job `kind=clip`, video tải ở `/video`. Trên CPU cả hai job là bản mô phỏng `ai=false` |
+| `POST /api/looks/{id}/clips` | `settings` (JSON: `motion`, `profile` test/3s/3s_HQ, `seconds` 1–5 thay độ dài của profile, `fps` 16/24/32, `seed`; Wan luôn tạo 16 fps, mức cao hơn do FFmpeg nội suy) cho một job `look` đã xong. 202 trả job `kind=clip`, video tải ở `/video`. Trên CPU cả hai job là bản mô phỏng `ai=false` |
 
 API nhận tối đa 220 MiB cho cả yêu cầu, 100 MiB cho nguồn, 15 MiB cho sản phẩm và 100 MiB cho mask. Giao diện giới hạn mỗi ảnh ở 15 MiB. Lỗi 413 báo kích thước yêu cầu, 422 báo cấu hình hoặc tệp thiếu, 409 khi máy bận. Lỗi giải mã và lỗi inference có thể phát sinh sau 202, cần xem trạng thái cuối.
 
