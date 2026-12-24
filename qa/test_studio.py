@@ -361,6 +361,19 @@ class StudioUI(unittest.TestCase):
         self.assertIn("/edits", sent[4][0])
         self.assertEqual(json.loads(sent[5][1][0][1])["motion"], text + ". Đổi nền sang buổi tối")
 
+        # Another take keeps every earlier version within reach.
+        old = video.get_attribute("src")
+        run.click()
+        expect(run).to_have_text("Tạo bản khác", timeout=30000)
+        new = video.get_attribute("src")
+        self.assertNotEqual(old, new)
+        page.get_by_role("button", name="Quay lại bản trước").click()
+        expect(video).to_have_attribute("src", old)
+        expect(run).to_have_text("Tạo bản khác")
+        for _ in range(3):  # two older versions, then round to the newest
+            page.get_by_role("button", name="Quay lại bản trước").click()
+        expect(video).to_have_attribute("src", new)
+
         # The result survives a reload and does not leak into the other tab.
         shown = video.get_attribute("src")
         page.reload()
@@ -369,14 +382,15 @@ class StudioUI(unittest.TestCase):
         page.get_by_role("navigation").get_by_text("Thay đồ", exact=True).click()
         expect(page.locator(".t-right footer")).not_to_contain_text("Clip kiểm tra")
 
-    def fake_photos(self, look):
-        """Fake API: look() gives the look record, each clip request is recorded."""
+    def fake_photos(self, look, lose=lambda route: None):
+        """Fake API: look() gives the look record, clip requests are recorded, lose() handles unanswered ones."""
         clips, page = [], self.p
+        self.lost = getattr(self, "lost", 1)
 
         def clip(route):
             clips.append(route.request.headers["x-request-id"])
-            if len(clips) == 1:
-                return None  # the answer never arrives
+            if len(clips) <= self.lost:
+                return lose(route)
             route.fulfill(status=202, json={"id": "c"})
 
         page.route("**/api/looks", lambda r: r.fulfill(status=202, json={"id": "l"}))
@@ -387,7 +401,7 @@ class StudioUI(unittest.TestCase):
         page.route("**/api/jobs/c/video", lambda r: r.fulfill(status=200, content_type="video/mp4", body=b""))
         run = self.open_photos()
         self.photo("Ảnh 1", "an.png")
-        page.get_by_label("Prompt", exact=True).fill("Đi dạo")
+        page.get_by_label("Prompt", exact=True).fill("Tạo ảnh 2 người đi dạo")  # two people, not image 2
         run.click()
         return clips
 
@@ -412,6 +426,19 @@ class StudioUI(unittest.TestCase):
         expect(page.locator(".n-tryon .output video")).to_be_visible(timeout=8000)
         self.assertEqual(len(clips), 2)
         self.assertEqual(clips[0], clips[1])  # same request id, so the API runs it once
+
+    def test_workflow_retry_after_lost_answers_keeps_request_id(self):
+        self.lost = 3  # every automatic resend fails
+        clips = self.fake_photos(lambda r: r.fulfill(json={"id": "l", "status": "done", "ai": True}),
+                                 lose=lambda route: route.abort())
+        approve = self.p.get_by_role("button", name="Duyệt & tạo video")
+        approve.click(timeout=15000)
+        expect(self.p.locator(".n-tryon .output video")).to_be_visible(timeout=8000)
+        self.assertEqual((len(clips), len(set(clips))), (4, 1))
+        self.p.get_by_label("Chuyển động").fill("Vẫy tay")
+        self.p.get_by_title("Ctrl / Cmd + Enter").click()
+        expect(self.p.locator(".n-tryon .output video")).to_be_visible(timeout=8000)
+        self.assertEqual((len(clips), len(set(clips))), (5, 2))  # new settings are a new clip
 
     def test_workflow_failed_picture_makes_no_video(self):
         clips = self.fake_photos(lambda r: r.fulfill(json={"id": "l", "status": "failed", "error": "GPU thiếu VRAM."}))

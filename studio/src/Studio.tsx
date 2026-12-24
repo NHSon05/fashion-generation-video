@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   ReactFlow,
   MiniMap,
@@ -372,24 +372,23 @@ if (!hadGraph && !standalone) initial.settings.prompt = "";
 type Version = {
   look: Job;
   shot: Job | null;
+  prompt: string;
+  seed: number;
+  files: string;
+  text: string; // the prompt and every correction so far
   note: string; // the correction that made it, empty for the first one
   want: string; // clip settings to run once the look is done; empty waits for approval
   req: string; // request id of that clip, kept so a reload cannot start it twice
 };
-type Runs = {
-  prompt: string;
-  seed: number;
-  files: string;
-  list: Version[]; // the last one is on screen
-};
-const noRuns: Runs = { prompt: "", seed: 0, files: "", list: [] };
-function savedRuns(): Runs {
+// Versions, oldest first; the last one is on screen.
+function savedRuns(): Version[] {
   try {
-    const r = JSON.parse(storage.get("fashion.runs") || "");
     // A look without an id was still uploading; its files are gone.
-    return { ...noRuns, ...r, list: r.list.filter((v: Version) => v.look.id) };
+    return JSON.parse(storage.get("fashion.runs") || "[]").filter(
+      (v: Version) => v.look.id,
+    );
   } catch {
-    return noRuns;
+    return [];
   }
 }
 type Tools = {
@@ -1374,20 +1373,15 @@ export default function Studio() {
       "Đồ thị hợp lệ. Bản HTML chỉ kiểm tra kết nối và tham số. Dùng notebook T4 hoặc Studio có GPU để render.",
     );
   }
-  const [runs, setRuns] = useState<Runs>(savedRuns);
-  const version = runs.list.at(-1),
+  const [runs, setRuns] = useState(savedRuns);
+  const version = runs.at(-1),
     look = version?.look || null,
     shot = version?.shot || null;
   useEffect(() => {
     if (!standalone) storage.set("fashion.runs", JSON.stringify(runs));
   }, [runs]);
   const setLast = (v: Partial<Version>) =>
-    setRuns((r) => ({
-      ...r,
-      list: r.list.map((old, i) =>
-        i === r.list.length - 1 ? { ...old, ...v } : old,
-      ),
-    }));
+    setRuns((r) => [...r.slice(0, -1), { ...r.at(-1)!, ...v }]);
   usePoll(look, (look) => setLast({ look }), message);
   usePoll(shot, (shot) => setLast({ shot }), message);
   const wanBusy = !ended(look) || !ended(shot);
@@ -1413,33 +1407,52 @@ export default function Studio() {
   // After a reload the files are gone, which does not make the result stale.
   const fresh =
     !!version &&
-    runs.prompt === cfg.prompt.trim() &&
-    runs.seed === cfg.seed &&
-    (!sent.length || runs.files === picked);
+    version.prompt === cfg.prompt.trim() &&
+    version.seed === cfg.seed &&
+    (!sent.length || version.files === picked);
   // Without its own motion text, Wan reads the prompt and every correction so far.
-  const clipOf = (seed: number, texts: string[]) => {
+  const clipOf = (seed: number, text: string) => {
     const { pipe, motion, ...rest } = out;
-    const text = motion.trim() || texts.filter(Boolean).join(". ");
-    return JSON.stringify({ ...rest, seed, motion: text.slice(0, 1500) });
+    return JSON.stringify({ ...rest, seed, motion: (motion.trim() || text).slice(0, 1500) });
   };
-  const want = clipOf(runs.seed, [runs.prompt, ...runs.list.map((v) => v.note)]);
+  const want = version ? clipOf(version.seed, version.text) : "";
+  const posting = useRef("");
   // Runs the wanted clip once its look is done, also after a reload.
   useEffect(() => {
     if (!version?.want || look?.status !== "done" || shot?.id || (shot && ended(shot)))
       return;
+    if (posting.current === version.req) return;
+    posting.current = version.req;
     const body = new FormData();
     body.set("settings", version.want);
     setLast({ shot: { id: "", status: "sending" } });
-    post(`/api/looks/${look.id}/clips`, body, version.req).then(
-      (id) => setLast({ shot: { id, status: "queued" } }),
-      (e) => setLast({ shot: { id: "", status: "failed", error: e.message } }),
-    );
-  }, [look?.id, look?.status, version?.req]);
-  const makeShot = () =>
-    setLast({ want, req: crypto.randomUUID(), shot: { id: "", status: "sending" } });
-  async function makeLook(url: string, body: FormData, next: Runs) {
+    post(`/api/looks/${look.id}/clips`, body, version.req)
+      .then(
+        (id): Job => ({ id, status: "queued" }),
+        (e): Job => ({ id: "", status: "failed", error: e.message }),
+      )
+      .then((shot) => {
+        posting.current = "";
+        setLast({ shot });
+      });
+  }, [look?.id, look?.status, shot?.status, version?.req]);
+  const makeShot = () => {
+    // No job id came back: the API may still have the clip, so ask with the same request id.
+    const unsure = shot?.id === "" && version!.want === want;
+    setLast({
+      want,
+      req: unsure ? version!.req : crypto.randomUUID(),
+      shot: { id: "", status: "sending" },
+    });
+  };
+  async function makeLook(
+    url: string,
+    body: FormData,
+    v: Pick<Version, "prompt" | "seed" | "files" | "text" | "note" | "want">,
+  ) {
     const before = runs;
-    setRuns(next);
+    const look = { id: "", status: "sending" };
+    setRuns([...runs, { ...v, look, shot: null, req: crypto.randomUUID() }].slice(-20));
     try {
       setLast({ look: { id: await post(url, body), status: "queued" } });
     } catch (e) {
@@ -1447,20 +1460,23 @@ export default function Studio() {
       message((e as Error).message);
     }
   }
-  const newVersion = (note: string, want: string): Version => ({
-    look: { id: "", status: "sending" },
-    shot: null,
-    note,
-    want,
-    req: crypto.randomUUID(),
-  });
+  // Puts the current version at the far end, so going back never loses a paid video.
+  function back() {
+    const rest = runs.slice(0, -1),
+      prev = rest.at(-1)!;
+    if (cfg.prompt.trim() === version!.prompt)
+      patch({ prompt: prev.prompt, seed: prev.seed });
+    setRuns(look!.status === "failed" ? rest : [version!, ...rest]);
+  }
   function editLook(note: string) {
     message("");
     const body = new FormData();
     body.set("settings", JSON.stringify({ prompt: note, seed: cfg.seed }));
     makeLook(`/api/looks/${look!.id}/edits`, body, {
-      ...runs,
-      list: [...runs.list, newVersion(note, "")],
+      ...version!,
+      text: version!.text + ". " + note,
+      note,
+      want: "",
     });
   }
   function runWan() {
@@ -1477,7 +1493,8 @@ export default function Studio() {
     if (sent.some((k) => !files[k]!.type.startsWith("image/")))
       return message("Luồng này chỉ nhận ảnh, không nhận video.");
     if (!prompt) return message("Nhập prompt mô tả video bạn muốn.");
-    for (const [, n] of prompt.matchAll(/(?:ảnh|hình|image|picture)\s*(\d)(?!\w)/giu))
+    // "ảnh 2 người" is a picture of two people, not image 2.
+    for (const [, n] of prompt.matchAll(/(?:ảnh|hình|image|picture)\s*(\d)(?!\w|\s*người)/giu))
       if (+n < 1 || +n > sent.length)
         return message(`Prompt nhắc ảnh ${n} nhưng mới có ${sent.length} ảnh.`);
     // Nothing changed since the finished video: the same seed would only repeat it.
@@ -1491,7 +1508,9 @@ export default function Studio() {
       prompt,
       seed,
       files: picked,
-      list: [newVersion("", clipOf(seed, [prompt]))],
+      text: prompt,
+      note: "",
+      want: clipOf(seed, prompt),
     });
   }
   const go = () => (wan ? runWan() : submitFlow());
@@ -1585,10 +1604,10 @@ export default function Studio() {
     setOut,
     engine: info?.engine,
     version,
-    versions: runs.list.length,
+    versions: runs.length,
     busy: wanBusy,
     edit: editLook,
-    back: () => setRuns((r) => ({ ...r, list: r.list.slice(0, -1) })),
+    back,
     approve: makeShot,
     run: go,
     runLabel,
