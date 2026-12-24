@@ -850,25 +850,38 @@ label.placeholder:hover {
   object-fit: contain;
   background: #000;
 }
-.approve {
+.over {
   position: absolute;
   inset: auto 0 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
   padding: 40px 14px 14px;
   border-radius: 0 0 14px 14px;
   background: linear-gradient(transparent, #000d 40%);
   font-size: 12px;
-}
-.approve span {
-  flex-basis: 100%;
   overflow-wrap: anywhere;
 }
-.approve button {
+.review {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+.ask {
+  display: flex;
+  gap: 8px;
+}
+.ask:empty {
+  display: none;
+}
+.ask input {
   flex: 1;
-  padding: 8px;
+  min-width: 0;
+  margin: 0;
+}
+.ask button {
+  padding: 8px 14px;
   font-size: 12px;
+}
+.review .ask:last-child button {
+  flex: 1;
 }
 .output .placeholder {
   overflow-wrap: anywhere;

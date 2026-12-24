@@ -51,13 +51,23 @@ PACKAGES = [
 ]
 
 
-MAX_REFS = 3  # Qwen's model card reports its best results with 1 to 3 images in total
+MAX_IMAGES = 6  # Qwen's model card reports its best results with 1 to 3 images
+# The user's prompt decides who and what is in the picture; these lines only protect the details.
+COMPOSE = (
+    "Create one single photorealistic picture, not a collage, that follows this request. In the request, "
+    "\"ảnh 1\" or \"image 1\" means Picture 1, \"ảnh 2\" means Picture 2, and so on. Show only the people the "
+    "request asks for. Keep each person's own face, hair and body proportions, and each garment's exact design, "
+    "color, fabric and printed text, unless the request changes them. Natural hands, consistent light. Request: "
+)
+REFINE = (
+    "Edit this picture. Change only what the request asks for. Keep every person's face, hair and pose, the "
+    "garments, the framing, the background and the light unchanged otherwise. Request: "
+)
 
 
 class Look(BaseModel):
     model_config = ConfigDict(extra="forbid")
     edit: str = Field(default=EDIT, min_length=1, max_length=1500)  # replaces the whole instruction
-    scene: str = Field(default="", max_length=1500)  # added to the built-in instruction
     seed: int = Field(default=42, ge=0, le=2**31 - 1)
     steps: Literal[20, 30, 40] = 30
 
@@ -71,30 +81,13 @@ class Clip(BaseModel):
     seed: int = Field(default=42, ge=0, le=2**31 - 1)
 
 
-def instruction(cfg, images):
-    """Tell Qwen what each numbered image is for. images: person, garment, then background/refN."""
-    if cfg.edit != EDIT:
-        return cfg.edit
-    extra = [i for i, name in enumerate(images, 1) if name.startswith("ref")]
-    if len(images) == 2:
-        text = EDIT
-    else:
-        text = (
-            "Edit only the adult model in image 1. Dress them in the garment from image 2, replacing their outfit. "
-            "Preserve the garment's exact color, neckline, straps, seams, fabric and length. Keep their face, hair, "
-            "natural hands, posture, proportions and feet unchanged. "
-        )
-        if "background" in images:
-            text += (f"Place them in the setting from image {images.index('background') + 1}, matching its light, "
-                     "perspective and contact shadows. ")
-        else:
-            text += "Keep the framing, background and light unchanged. "
-        if extra:
-            text += ("Add the items from " + " and ".join(f"image {i}" for i in extra) +
-                     " naturally, keeping their exact design, colors and printed text.")
-        else:
-            text += "No extra garments or accessories."
-    return text.strip() + (" " + cfg.scene.strip() if cfg.scene.strip() else "")
+class Compose(BaseModel):
+    """Any 1-6 images, or an earlier look to correct, plus the user's own prompt."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    prompt: str = Field(min_length=1, max_length=1500)
+    seed: int = Field(default=42, ge=0, le=2**31 - 1)
+    steps: Literal[20, 30, 40] = 30
 
 
 def shape(cfg):
@@ -252,12 +245,12 @@ def worker(d, source, cfg, env, report, python=None, cwd=None, limit=None):
         raise RuntimeError("Model dừng (mã " + str(code) + "): " + (tail.strip().splitlines() or [""])[-1][:200])
 
 
-def look(t, cfg, images, report):
+def look(t, edit, cfg, images, report):
     root = models()
     env = deps("qwen")
     fetch(root / "qwen", MANIFEST["qwen"], 4_000_000_000)
     worker(t, QWEN_SRC, dict(MODEL=str(root / "qwen"), IMAGES=[str(t / name) for name in images],
-                             EDIT=instruction(cfg, images), SEED=cfg.seed, N=cfg.steps, OUT=str(t / "look.png")), env, report)
+                             EDIT=edit, SEED=cfg.seed, N=cfg.steps, OUT=str(t / "look.png")), env, report)
 
 
 def clip(t, cfg, report):

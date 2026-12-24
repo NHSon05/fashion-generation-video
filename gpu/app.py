@@ -275,6 +275,8 @@ def produce(key, job):
         t.mkdir(exist_ok=True)
         report("preparing")
         if job["kind"] == "look":
+            if job.get("parent"):  # a correction starts from the earlier look
+                shutil.copy(ROOT / job["parent"] / "look.png", d / "base")
             for name in job["images"]:
                 media.still(d / name)
                 (d / name).rename(t / name)
@@ -285,9 +287,15 @@ def produce(key, job):
             report("submitting")
         if job["kind"] == "look":
             if ai:
-                fashion.look(t, fashion.Look(**job["look"]), job["images"], report)
+                cfg = job["look"]
+                if "edit" in cfg:
+                    cfg, edit = fashion.Look(**cfg), cfg["edit"]
+                else:
+                    cfg = fashion.Compose(**cfg)
+                    edit = (fashion.REFINE if job.get("parent") else fashion.COMPOSE) + cfg.prompt
+                fashion.look(t, edit, cfg, job["images"], report)
             else:
-                media.trans("-i", t / "person", "-frames:v", 1, t / "look.png")
+                media.trans("-i", t / job["images"][0], "-frames:v", 1, t / "look.png")
             media.still(t / "look.png")
             (t / "look.png").replace(d / "look.png")
         else:
@@ -327,32 +335,59 @@ def fashion_engine():
         raise HTTPException(422, "Máy này chạy ComfyUI VACE, không có Qwen và Wan2.2.")
 
 
+def settings_of(model, settings, x_request_id):
+    try:
+        return model.model_validate_json(settings), request_claim(x_request_id)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)[:260]) from None
+
+
+def finished_look(key):
+    job = lookup(key)
+    if job.get("kind") != "look" or job["status"] != "done":
+        raise HTTPException(409, "Cần ảnh đã tạo xong.")
+
+
 @app.post("/api/looks", status_code=202)
 def new_look(
     settings: Annotated[str, Form()],
-    person: Annotated[UploadFile, File()],
-    garment: Annotated[UploadFile, File()],
-    background: UploadFile | None = None,
-    refs: Annotated[list[UploadFile] | None, File()] = None,
+    person: UploadFile | None = None,
+    garment: UploadFile | None = None,
+    images: Annotated[list[UploadFile] | None, File()] = None,
     x_request_id: Annotated[str | None, Header()] = None,
 ):
+    """person + garment with the built-in try-on instruction, or any images with the user's prompt."""
     fashion_engine()
-    try:
-        cfg = fashion.Look.model_validate_json(settings)
-        claim = request_claim(x_request_id)
-    except ValueError as exc:
-        raise HTTPException(422, str(exc)[:260]) from None
-    refs = refs or []
-    if len(refs) > fashion.MAX_REFS:
-        raise HTTPException(422, f"Tối đa {fashion.MAX_REFS} ảnh tham chiếu thêm.")
-    uploads = [("person", "person", person, 20), ("garment", "garment", garment, 20)]
-    if background:
-        uploads.append(("background", "background", background, 20))
-    uploads += [(f"ref{i}", f"ref{i}", f, 20) for i, f in enumerate(refs, 1)]
+    if images:
+        if person or garment:
+            raise HTTPException(422, "Gửi images hoặc cặp person, garment, không gửi cả hai.")
+        if len(images) > fashion.MAX_IMAGES:
+            raise HTTPException(422, f"Tối đa {fashion.MAX_IMAGES} ảnh.")
+        uploads = [(f"ảnh {i}", f"image{i}", f, 20) for i, f in enumerate(images, 1)]
+    else:
+        uploads = [("person", "person", person, 20), ("garment", "garment", garment, 20)]
+        if not (person and garment):
+            raise HTTPException(422, "Cần ít nhất 1 ảnh.")
+    cfg, claim = settings_of(fashion.Compose if images else fashion.Look, settings, x_request_id)
     names = [name for _, name, *_ in uploads]
     with claims:
         return enqueue(claim, cfg.model_dump_json() + json.dumps(names), uploads,
                        dict(kind="look", look=cfg.model_dump(), images=names), produce)
+
+
+@app.post("/api/looks/{key}/edits", status_code=202)
+def edit_look(
+    key: str,
+    settings: Annotated[str, Form()],
+    x_request_id: Annotated[str | None, Header()] = None,
+):
+    """Correct a finished look with a prompt. The result is a new look; the old one stays."""
+    fashion_engine()
+    finished_look(key)
+    cfg, claim = settings_of(fashion.Compose, settings, x_request_id)
+    with claims:
+        return enqueue(claim, "edit" + key + cfg.model_dump_json(), [],
+                       dict(kind="look", parent=key, look=cfg.model_dump(), images=["base"]), produce)
 
 
 @app.post("/api/looks/{key}/clips", status_code=202)
@@ -362,16 +397,8 @@ def new_clip(
     x_request_id: Annotated[str | None, Header()] = None,
 ):
     fashion_engine()
-    parent = lookup(key)
-    if parent.get("kind") != "look" or parent["status"] != "done":
-        raise HTTPException(409, "Cần ảnh thử đồ đã tạo xong.")
-    try:
-        cfg = fashion.Clip.model_validate_json(settings)
-        if cfg.motion == fashion.MOTION and "background" in parent.get("images", []):
-            cfg.motion = cfg.motion.replace("Plain studio background. ", "").replace("fashion studio shot", "fashion shot")
-        claim = request_claim(x_request_id)
-    except ValueError as exc:
-        raise HTTPException(422, str(exc)[:260]) from None
+    finished_look(key)
+    cfg, claim = settings_of(fashion.Clip, settings, x_request_id)
     with claims:
         return enqueue(claim, key + cfg.model_dump_json(), [], dict(kind="clip", parent=key, clip=cfg.model_dump()),
                        produce)

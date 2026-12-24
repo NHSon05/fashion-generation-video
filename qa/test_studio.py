@@ -78,11 +78,15 @@ class StudioUI(unittest.TestCase):
         self.p.add_init_script("window.__fashionDemo = " + self.demo)
         self.p.goto(self.url)
 
+    def open_tryon(self):
+        self.p.goto(self.url)
+        self.p.get_by_role("navigation").get_by_text("Thay đồ", exact=True).click()
+
     def tearDown(self):
         self.assertEqual(self.errors, [])
 
     def test_next_export_with_fastapi(self):
-        self.p.goto(self.url)
+        self.open_tryon()
         page = self.p
         expect(page.locator('script[src*="/_next/static/"]').first).to_be_attached()
         expect(page.locator("html")).to_have_attribute("lang", "vi")
@@ -153,7 +157,7 @@ class StudioUI(unittest.TestCase):
           return f(u, o); }}""")
         for width, height in ((390, 844), (1440, 900)):
             page.set_viewport_size({"width": width, "height": height})
-            page.goto(self.url)
+            self.open_tryon()
             run = page.get_by_role("button", name="Kiểm tra trên CPU")
             expect(run).to_be_in_viewport()
             self.assertLessEqual(
@@ -180,7 +184,7 @@ class StudioUI(unittest.TestCase):
 
     def test_tab_switch_keeps_form(self):
         page = self.p
-        page.goto(self.url)
+        self.open_tryon()
         self.pick("Thêm trang phục", "a.png", "b.png")
         page.get_by_title("Chọn b.png").click()
         page.locator(".t-slider select").select_option("9")
@@ -270,60 +274,177 @@ class StudioUI(unittest.TestCase):
         expect(page.locator(".block")).to_have_count(5)
         expect(page.locator(".react-flow__edge")).to_have_count(4)
 
-    def test_workflow_many_images_to_video(self):
+    def open_photos(self):
+        """The photos → video flow, recording every form the page sends."""
         page = self.p
         page.add_init_script("""
           const send = window.fetch; window.__sent = [];
           window.fetch = (u, o) => {
-            if (o?.body instanceof FormData) window.__sent.push([...o.body.entries()].map(([k, v]) => [k, v.name || v]));
+            if (o?.body instanceof FormData)
+              window.__sent.push([u, [...o.body.entries()].map(([k, v]) => [k, v.name || v])]);
             return send(u, o);
           };""")
         page.goto(self.url)
-        page.get_by_role("navigation").get_by_text("Workflow", exact=True).click()
-        run = page.get_by_title("Ctrl / Cmd + Enter")
-        run.click()
-        expect(page.locator(".toast")).to_contain_text("ảnh người mẫu")
+        return page.get_by_title("Ctrl / Cmd + Enter")
+
+    def photo(self, label, name):
         big = subprocess.check_output([
             "ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=white:s=300x450",
             "-frames:v", "1", "-c:v", "png", "-f", "image2pipe", "-"])
+        self.p.locator(f'input[aria-label="{label}"]').set_input_files(
+            {"name": name, "mimeType": "image/png", "buffer": big})
 
-        def pick(label, name):
-            page.locator(f'input[aria-label="{label}"]').set_input_files(
-                {"name": name, "mimeType": "image/png", "buffer": big})
+    def test_workflow_any_images_to_video(self):
+        page = self.p
+        run = self.open_photos()
+        toast, prompt = page.locator(".toast"), page.get_by_label("Prompt", exact=True)
+        run.click()
+        expect(toast).to_contain_text("ít nhất 1 ảnh")
+        self.photo("Ảnh 1", "an.png")
+        # Numbers follow the order of picking, whichever card is used.
+        self.photo("Ảnh 4", "x.png")
+        expect(page.locator(".n-background .nodeLabel")).to_contain_text("Ảnh 2")
+        self.photo("Ảnh 2", "binh.png")
+        self.photo("Ảnh 3", "beach.png")
+        page.get_by_role("button", name="Thêm ảnh", exact=True).click()
+        expect(page.locator(".block")).to_have_count(6)
+        expect(page.locator(".refs img")).to_have_count(3)
+        run.click()
+        expect(toast).to_contain_text("Nhập prompt")
+        prompt.fill("Người ở ảnh 1 và ảnh 4 đi dạo")
+        run.click()
+        expect(toast).to_contain_text("mới có 3 ảnh")
+        self.assertEqual(page.evaluate("window.__sent"), [])
 
-        pick("Video gốc", "model.png")
-        pick("Ảnh sản phẩm", "dress.png")
-        pick("Ảnh nền", "beach.png")
-        pick("Ảnh thêm 1", "bag.png")
-        page.get_by_role("button", name="Thêm ảnh tham chiếu").click()
-        pick("Ảnh thêm 2", "shoes.png")
-        expect(page.locator(".react-flow__edge")).to_have_count(5)
-        expect(page.locator(".refs img")).to_have_count(5)
-        page.get_by_label("Prompt", exact=True).fill("Đứng trên bãi biển")
-        page.get_by_label("Chuyển động").fill("Bước tới")
+        text = "Người ở ảnh 1 và ảnh 2 đi dạo trên bãi biển ảnh 3"
+        prompt.fill(text)
         page.get_by_label("Thời lượng").select_option("2")
         page.get_by_label("FPS").select_option("24")
+        run.click()  # one click goes all the way to the video
+        video = page.locator(".n-tryon .output video")
+        expect(video).to_be_visible(timeout=30000)
+        (look_url, look), (_, clip) = page.evaluate("window.__sent")
+        self.assertEqual(look_url, "/api/looks")
+        self.assertEqual(json.loads(look[0][1])["prompt"], text)
+        self.assertEqual(look[1:], [["images", "an.png"], ["images", "binh.png"], ["images", "beach.png"]])
+        cfg = json.loads(clip[0][1])
+        self.assertEqual((cfg["motion"], cfg["seconds"], cfg["fps"], cfg["profile"]), (text, 2, 24, "test"))
+        first = video.get_attribute("src")
+
+        # Only the motion changes: a new clip from the same picture.
+        page.get_by_label("Chuyển động").fill("Vẫy tay")
+        expect(page.locator(".n-tryon")).to_contain_text("của cấu hình trước")
         run.click()
+        expect(video).not_to_have_attribute("src", first, timeout=30000)
+        sent = page.evaluate("window.__sent")
+        self.assertEqual(len(sent), 3)
+        self.assertIn("/clips", sent[2][0])
+        page.get_by_label("Chuyển động").fill("")
+
+        # A correction stops for approval, and the earlier version stays reachable.
+        kept = video.get_attribute("src")
+        page.get_by_label("Muốn sửa gì?").fill("Đổi nền sang buổi tối")
+        page.get_by_role("button", name="Sửa ảnh").click()
         approve = page.get_by_role("button", name="Duyệt & tạo video")
-        expect(approve).to_be_enabled(timeout=20000)
-        sent = page.evaluate("window.__sent")[0]
-        self.assertEqual(sent[1:], [["person", "model.png"], ["garment", "dress.png"], ["background", "beach.png"],
-                                    ["refs", "bag.png"], ["refs", "shoes.png"]])
-        self.assertEqual(json.loads(sent[0][1])["scene"], "Đứng trên bãi biển")
-        # A changed prompt makes the image stale, changing it back restores it.
-        page.get_by_label("Prompt", exact=True).fill("Khác")
-        expect(approve).to_have_count(0)
-        page.get_by_label("Prompt", exact=True).fill("Đứng trên bãi biển")
-        approve.click()
-        expect(page.locator(".n-tryon .output video")).to_be_visible(timeout=30000)
-        cfg = json.loads(page.evaluate("window.__sent")[1][0][1])
-        self.assertEqual((cfg["motion"], cfg["seconds"], cfg["fps"], cfg["profile"]), ("Bước tới", 2, 24, "test"))
+        expect(approve).to_be_visible(timeout=20000)
+        expect(video).to_have_count(0)
+        page.wait_for_timeout(1000)
+        self.assertEqual(len(page.evaluate("window.__sent")), 4)
+        page.get_by_role("button", name="Quay lại bản trước").click()
+        expect(video).to_have_attribute("src", kept)
+        page.get_by_label("Muốn sửa gì?").fill("Đổi nền sang buổi tối")
+        page.get_by_role("button", name="Sửa ảnh").click()
+        approve.click(timeout=20000)
+        expect(video).to_be_visible(timeout=30000)
+        sent = page.evaluate("window.__sent")
+        self.assertEqual(len(sent), 6)
+        self.assertIn("/edits", sent[4][0])
+        self.assertEqual(json.loads(sent[5][1][0][1])["motion"], text + ". Đổi nền sang buổi tối")
+
+        # Another take keeps every earlier version within reach.
+        old = video.get_attribute("src")
+        run.click()
+        expect(run).to_have_text("Tạo bản khác", timeout=30000)
+        new = video.get_attribute("src")
+        self.assertNotEqual(old, new)
+        page.get_by_role("button", name="Quay lại bản trước").click()
+        expect(video).to_have_attribute("src", old)
+        expect(run).to_have_text("Tạo bản khác")
+        for _ in range(3):  # two older versions, then round to the newest
+            page.get_by_role("button", name="Quay lại bản trước").click()
+        expect(video).to_have_attribute("src", new)
+
+        # The result survives a reload and does not leak into the other tab.
+        shown = video.get_attribute("src")
+        page.reload()
+        expect(video).to_have_attribute("src", shown)
+        expect(page.get_by_label("FPS")).to_have_value("24")
         page.get_by_role("navigation").get_by_text("Thay đồ", exact=True).click()
         expect(page.locator(".t-right footer")).not_to_contain_text("Clip kiểm tra")
-        page.reload()
-        page.get_by_role("navigation").get_by_text("Workflow", exact=True).click()
-        expect(page.get_by_label("FPS")).to_have_value("24")
-        expect(page.locator(".n-ref2")).to_be_visible()
+
+    def fake_photos(self, look, lose=lambda route: None):
+        """Fake API: look() gives the look record, clip requests are recorded, lose() handles unanswered ones."""
+        clips, page = [], self.p
+        self.lost = getattr(self, "lost", 1)
+
+        def clip(route):
+            clips.append(route.request.headers["x-request-id"])
+            if len(clips) <= self.lost:
+                return lose(route)
+            route.fulfill(status=202, json={"id": "c"})
+
+        page.route("**/api/looks", lambda r: r.fulfill(status=202, json={"id": "l"}))
+        page.route("**/api/looks/l/clips", clip)
+        page.route("**/api/jobs/l", lambda r: look(r))
+        page.route("**/api/jobs/l/image", lambda r: r.fulfill(status=200, content_type="image/png", body=self.png()))
+        page.route("**/api/jobs/c", lambda r: r.fulfill(json={"id": "c", "status": "done", "ai": True}))
+        page.route("**/api/jobs/c/video", lambda r: r.fulfill(status=200, content_type="video/mp4", body=b""))
+        run = self.open_photos()
+        self.photo("Ảnh 1", "an.png")
+        page.get_by_label("Prompt", exact=True).fill("Tạo ảnh 2 người đi dạo")  # two people, not image 2
+        run.click()
+        return clips
+
+    def test_workflow_reload_never_starts_a_second_clip(self):
+        page, state = self.p, {"look": "rendering"}
+
+        def look(route):
+            if state["look"] == "down":
+                return route.fulfill(status=500, body="")
+            route.fulfill(json={"id": "l", "status": state["look"], "ai": True})
+
+        clips = self.fake_photos(look)
+        run = page.get_by_title("Ctrl / Cmd + Enter")
+        expect(run).to_have_text("1/2 Ghép ảnh")
+        state["look"] = "down"
+        expect(page.locator(".toast")).to_contain_text("Mất kết nối", timeout=5000)
+        page.reload()  # the tab is reopened while Qwen still runs
+        state["look"] = "done"
+        expect(run).to_have_text("2/2 Tạo video", timeout=8000)
+        page.wait_for_timeout(300)
+        page.reload()  # and again before the clip request got its answer
+        expect(page.locator(".n-tryon .output video")).to_be_visible(timeout=8000)
+        self.assertEqual(len(clips), 2)
+        self.assertEqual(clips[0], clips[1])  # same request id, so the API runs it once
+
+    def test_workflow_retry_after_lost_answers_keeps_request_id(self):
+        self.lost = 3  # every automatic resend fails
+        clips = self.fake_photos(lambda r: r.fulfill(json={"id": "l", "status": "done", "ai": True}),
+                                 lose=lambda route: route.abort())
+        approve = self.p.get_by_role("button", name="Duyệt & tạo video")
+        approve.click(timeout=15000)
+        expect(self.p.locator(".n-tryon .output video")).to_be_visible(timeout=8000)
+        self.assertEqual((len(clips), len(set(clips))), (4, 1))
+        self.p.get_by_label("Chuyển động").fill("Vẫy tay")
+        self.p.get_by_title("Ctrl / Cmd + Enter").click()
+        expect(self.p.locator(".n-tryon .output video")).to_be_visible(timeout=8000)
+        self.assertEqual((len(clips), len(set(clips))), (5, 2))  # new settings are a new clip
+
+    def test_workflow_failed_picture_makes_no_video(self):
+        clips = self.fake_photos(lambda r: r.fulfill(json={"id": "l", "status": "failed", "error": "GPU thiếu VRAM."}))
+        expect(self.p.locator(".n-tryon")).to_contain_text("GPU thiếu VRAM.")
+        expect(self.p.get_by_title("Ctrl / Cmd + Enter")).to_have_text("Tạo video")
+        self.assertEqual(clips, [])
 
     def test_look_to_video_flow(self):
         page = self.p
@@ -358,15 +479,16 @@ class StudioUI(unittest.TestCase):
         link = page.get_by_role("link", name="Tải MP4")
         self.assertRegex(link.get_attribute("href"), r"^/api/jobs/[0-9a-f]{32}/video$")
 
-    def test_fashion_engine_opens_look_tab(self):
+    def test_home_opens_workflow(self):
         page = self.p
         page.route("**/api/info", lambda r: r.fulfill(json={"engine": "fashion", "ffmpeg": True}))
         page.goto(self.url)
-        expect(page.get_by_role("navigation").get_by_text("Ảnh → Video", exact=True)).to_have_class("active")
+        expect(page.get_by_role("navigation").get_by_text("Workflow", exact=True)).to_have_class("active")
         expect(page.locator(".appbar .badge")).to_contain_text("Qwen → Wan")
+        expect(page.locator(".n-tryon")).to_be_visible()
 
     def ready(self):
-        self.p.goto(self.url)
+        self.open_tryon()
         self.pick("Tải video", "person.png")
         self.pick("Tải product", "dress.png")
         return self.p.get_by_role("button", name="Kiểm tra trên CPU")
@@ -397,7 +519,7 @@ class StudioUI(unittest.TestCase):
 
     def test_states_missing_input(self):
         page = self.p
-        page.goto(self.url)
+        self.open_tryon()
         posts = []
         page.on("request", lambda r: r.method == "POST" and posts.append(r.url))
         page.get_by_role("button", name="Kiểm tra trên CPU").click()

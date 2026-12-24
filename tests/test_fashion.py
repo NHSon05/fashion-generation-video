@@ -95,30 +95,57 @@ class FashionApiTest(unittest.TestCase):
         self.assertEqual(self.client.get(f"/api/jobs/{clip['id']}/video").status_code, 200)
         self.assertEqual(self.client.get(f"/api/jobs/{clip['id']}/image").status_code, 409)
 
-    def test_many_images_length_and_fps(self):
+    def test_any_images_edit_length_and_fps(self):
         photo = (self.folder / "dress.png").read_bytes()
-        many = [("refs", (f"{i}.png", photo)) for i in range(4)]
-        base = list(self.files().items()) + [("background", ("bg.png", photo))]
 
-        def send(refs):
-            return self.client.post("/api/looks", data={"settings": json.dumps({"scene": "Đứng trên bãi biển"})},
-                                    files=base + refs)
+        def send(n, prompt="Hai người ở ảnh 1 và ảnh 2 đứng trên bãi biển ảnh 3", **extra):
+            return self.client.post("/api/looks", data={"settings": json.dumps({"prompt": prompt})},
+                                    files=[("images", (f"{i}.png", photo)) for i in range(n)] + list(extra.items()))
 
-        self.assertEqual(send(many).status_code, 422)
-        look = self.wait(send(many[:2]).json()["id"])
-        self.assertEqual(look["status"], "done", look.get("error"))
-        self.assertEqual(look["images"], ["person", "garment", "background", "ref1", "ref2"])
-        r = self.client.post(f"/api/looks/{look['id']}/clips",
+        for r in (send(7), send(1, prompt="  "), send(0), send(1, person=("p.png", photo))):
+            self.assertEqual(r.status_code, 422)
+        for n in (1, 3):
+            look = self.wait(send(n).json()["id"])
+            self.assertEqual(look["status"], "done", look.get("error"))
+            self.assertEqual(look["images"], [f"image{i}" for i in range(1, n + 1)])
+
+        def edit(key, prompt):
+            return self.client.post(f"/api/looks/{key}/edits", data={"settings": json.dumps({"prompt": prompt})})
+
+        self.assertEqual(edit(look["id"], "").status_code, 422)
+        self.assertEqual(edit("0" * 32, "x").status_code, 404)
+        fixed = self.wait(edit(look["id"], "Đổi nền sang buổi tối").json()["id"])
+        self.assertEqual((fixed["status"], fixed["parent"]), ("done", look["id"]), fixed.get("error"))
+        self.assertTrue((self.root / look["id"] / "look.png").is_file())  # the earlier version stays
+        r = self.client.post(f"/api/looks/{fixed['id']}/clips",
                              data={"settings": json.dumps({"seconds": 2, "fps": 24})})
         clip = self.wait(r.json()["id"])
         self.assertEqual(clip["status"], "done", clip.get("error"))
-        self.assertNotIn("studio", clip["clip"]["motion"])
+        self.assertEqual(edit(clip["id"], "x").status_code, 409)
         _, _, stream, fmt = media.probe(self.root / clip["id"] / "result.mp4")
         self.assertEqual(stream["avg_frame_rate"], "24/1")
         self.assertAlmostEqual(float(fmt["duration"]), 33 / 16, delta=0.15)
         for bad in ({"seconds": 9}, {"fps": 60}):
-            r = self.client.post(f"/api/looks/{look['id']}/clips", data={"settings": json.dumps(bad)})
+            r = self.client.post(f"/api/looks/{fixed['id']}/clips", data={"settings": json.dumps(bad)})
             self.assertEqual(r.status_code, 422)
+
+    def test_each_kind_of_look_gets_its_instruction(self):
+        seen = []
+
+        def fake_look(t, edit, cfg, images, report):
+            report("rendering")
+            seen.append((edit, images, [(t / n).is_file() for n in images]))
+            (t / "look.png").write_bytes((self.folder / "dress.png").read_bytes())
+
+        photo = (self.folder / "dress.png").read_bytes()
+        ask = {"settings": json.dumps({"prompt": "Váy đỏ"})}
+        with patch.object(service, "ENGINE", "fashion"), patch.object(fashion, "look", fake_look):
+            self.wait(self.look().json()["id"])
+            free = self.wait(self.client.post("/api/looks", data=ask, files=[("images", ("a.png", photo))]).json()["id"])
+            self.wait(self.client.post(f"/api/looks/{free['id']}/edits", data=ask).json()["id"])
+        self.assertEqual(seen, [(fashion.EDIT, ["person", "garment"], [True, True]),
+                                (fashion.COMPOSE + "Váy đỏ", ["image1"], [True]),
+                                (fashion.REFINE + "Váy đỏ", ["base"], [True])])
 
     def test_bad_settings_and_inputs(self):
         self.assertEqual(self.look({"steps": 25}).status_code, 422)
@@ -156,7 +183,7 @@ class FashionApiTest(unittest.TestCase):
         self.assertEqual(enqueue.call_count, 1)
 
     def test_engine_runs_workers_and_maps_oom(self):
-        def fake_look(t, cfg, images, report):
+        def fake_look(t, edit, cfg, images, report):
             report("rendering", log="Qwen 3/20")
             (t / "look.png").write_bytes((self.folder / "dress.png").read_bytes())
 
@@ -265,16 +292,6 @@ class FashionApiTest(unittest.TestCase):
 
 
 class FashionEngineTest(unittest.TestCase):
-    def test_instruction_numbers_each_image(self):
-        two = ["person", "garment"]
-        self.assertEqual(fashion.instruction(fashion.Look(), two), fashion.EDIT)
-        text = fashion.instruction(fashion.Look(scene="Nắng chiều"), two + ["background", "ref1", "ref2"])
-        self.assertIn("setting from image 3", text)
-        self.assertIn("items from image 4 and image 5", text)
-        self.assertTrue(text.endswith("Nắng chiều"))
-        self.assertIn("items from image 3 ", fashion.instruction(fashion.Look(), two + ["ref1"]))
-        self.assertEqual(fashion.instruction(fashion.Look(edit="X"), two + ["ref1"]), "X")
-
     def test_manifest_is_pinned(self):
         for name, items in fashion.MANIFEST.items():
             for i in items:
