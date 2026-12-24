@@ -100,6 +100,8 @@ Bản này hỗ trợ 9, 17 hoặc 49 frame ở 16 fps, tương ứng 0,5625, 1,
 
 ### Checklist trước phiên Colab T4
 
+Notebook cho phiên: [notebooks/vace-colab-t4.ipynb](notebooks/vace-colab-t4.ipynb). Mở trên Colab bằng File → Upload notebook. Notebook clone repo, cài ComfyUI theo commit ghim bên dưới, tải 1.3B, chạy preflight, gửi 1 job qua `POST /api/jobs`, đo VRAM đỉnh rồi đóng gói MP4, `record.json`, `metrics.json` và log thành ZIP. Trần chi phí nằm trong ô 1: hết `CAP_MINUTES` thì notebook tự xóa runtime.
+
 Làm hết trên Mac trước khi mở runtime GPU, vì thời gian GPU tính từ lúc kết nối.
 
 1. **Máy và UI.** `make check` và `make test-ui` sạch.

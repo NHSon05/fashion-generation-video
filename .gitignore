@@ -39,6 +39,8 @@ studio/dist/
 *.zip
 *.bundle
 *.ipynb
+# Committed notebooks must stay output-free; tests/test_notebook.py checks it.
+!notebooks/vace-colab-t4.ipynb
 .ipynb_checkpoints/
 .ruff_cache/
 .pytest_cache/
