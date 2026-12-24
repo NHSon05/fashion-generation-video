@@ -2,7 +2,7 @@
 
 **Studio 0.3 · 21/12/2026 · MVP một người dùng**
 
-Mục tiêu đầu tiên là thay một bộ đồ trong clip có sẵn, giữ chuyển động, khuôn mặt và bối cảnh. Dùng cùng một cấu hình cho biểu mẫu **Thay đồ** và trình dựng **Workflow**. Đầu ra là một MP4 để đánh giá trước khi dựng video sản phẩm.
+Mục tiêu đầu tiên là thay một bộ đồ trong clip có sẵn, giữ chuyển động, khuôn mặt và bối cảnh. Dùng cùng một cấu hình cho biểu mẫu **VACE** và trình dựng **Workflow**. Đầu ra là một MP4 để đánh giá trước khi dựng video sản phẩm.
 
 **Quyết định kiến trúc** — Giữ chung mã nguồn giao diện và API trong một repo. FastAPI điều phối một tác vụ tại một thời điểm. ComfyUI chạy ở tiến trình riêng trên cùng máy Linux với API khi cần GPU. Máy Mac dùng để phát triển, kiểm tra đầu vào và truy cập máy thuê qua SSH. Tách riêng việc thử chất lượng model khỏi việc triển khai dịch vụ nhiều người dùng.
 
@@ -10,7 +10,7 @@ Mục tiêu đầu tiên là thay một bộ đồ trong clip có sẵn, giữ c
 
 ```mermaid
 flowchart TD
-    A["Thay đồ"] --> C["Workflow Studio v1"]
+    A["Tab VACE"] --> C["Workflow Studio v1"]
     B["Trình dựng node"] --> C
     C --> D["FastAPI kiểm tra đồ thị và tệp"]
     D --> E["FFmpeg chuẩn hóa clip và mask"]
@@ -24,7 +24,7 @@ flowchart TD
     K --> L["Xem trước và tải xuống"]
 ```
 
-**Frontend** — Next.js 16 App Router xuất trang tĩnh vào `studio/dist`. Layout nạp CSS chung và trang chính nạp Studio phía client vì trình dựng dùng localStorage, canvas và video. Thay đồ và Workflow tiếp tục chia sẻ trạng thái. Tab Kế hoạch nạp `studio/public/plan.html`. Trong khi phát triển, `make dev-ui` chạy cổng 3000 và chuyển tiếp `/api` tới `make dev-api` trên cổng 8000. Khi triển khai, FastAPI phục vụ bản xuất trực tiếp cùng API, không cần tiến trình Node.js trên máy GPU.
+**Frontend** — Next.js 16 App Router xuất trang tĩnh vào `studio/dist`. Layout nạp CSS chung và trang chính nạp Studio phía client vì trình dựng dùng localStorage, canvas và video. VACE và Workflow tiếp tục chia sẻ trạng thái. Tab Kế hoạch nạp `studio/public/plan.html`. Trong khi phát triển, `make dev-ui` chạy cổng 3000 và chuyển tiếp `/api` tới `make dev-api` trên cổng 8000. Khi triển khai, FastAPI phục vụ bản xuất trực tiếp cùng API, không cần tiến trình Node.js trên máy GPU.
 
 **Trên Mac** — `make run` phục vụ bản web đã build cùng API ở cổng 8000. Chế độ này kiểm tra cả nguồn, ảnh và mask nếu workflow có node thay đồ. Trường `ai=false` trong bản ghi xác nhận clip trả về là nguồn đã chuẩn hóa. Ảnh đầu vào được lặp thành clip tĩnh. Tạo chuyển động mới từ một ảnh là bài toán khác.
 
@@ -41,6 +41,7 @@ flowchart TD
 | `gpu/media.py` | ffprobe đọc kích thước hiển thị, FFmpeg chọn đoạn, giữ tỷ lệ và thêm viền | Áp dụng cùng phép biến đổi cho nguồn và mask. Đầu ra H.264 chưa có âm thanh |
 | `gpu/comfy.py` | Kiểm tra node, chuyển tệp, gửi prompt, đọc lịch sử và xác thực đường dẫn kết quả | Giữ `job.id` và `prompt_id` riêng để đối soát khi đứt kết nối |
 | `gpu/fashion.py` · `gpu/workers/` · `gpu/fashion.json` | Engine ảnh → video lấy từ notebook A100: Qwen-Image-Edit-2511 BF16 tạo ảnh thử đồ từ ảnh người mẫu và trang phục, Wan2.2 I2V A14B GGUF Q4_K_M tạo video từ ảnh đã duyệt. Tải model ghim revision và SHA-256, có tiếp tục khi đứt. Mỗi model chạy trong tiến trình riêng bằng Python có CUDA của Colab (`FASHION_PYTHON`) và thư viện ghim trong thư mục riêng | Bật khi có `FASHION_ROOT`; không chạy chung với ComfyUI. Cần GPU BF16 ≥ 40 GB. Chuyển động do prompt tạo mới, không giữ video gốc |
+| `gpu/workers/wearact_swap.py` · `studio/src/SwapVideo.tsx` | Video người mẫu + ảnh áo quần → cùng video với đồ mới, bằng WearAct-480p trên engine `fashion`. Mã WearAct tải ở commit ghim, chạy nguyên bản | Giấy phép CC BY-NC-ND 4.0, phi thương mại. Muốn dùng thương mại phải đổi model, ví dụ Wan2.2-Animate (Apache 2.0) |
 | `gpu/state.py` | Bảng chuyển trạng thái job, quyết định khi API khởi động lại, phân loại lỗi `connection`, `media`, `oom`, `engine`, `reconcile`, `system` | Chuyển sai thứ tự là lỗi. Job `failed` có thêm trường `kind` |
 | `gpu/doctor.py`, `gpu/weights.py` | Kiểm tra môi trường và ba trọng số theo `gpu/weights.json` | Chỉ tải khi chủ động dùng `--fetch`. Kiểm tra trước khi chạy không đo VRAM đỉnh |
 | `workflows/`, `tests/`, `specs/` | Cấu hình chạy lại, kiểm thử, tiêu chí chấp nhận | Cố định seed, mốc bắt đầu, mask và đầu vào khi so hai model |
@@ -57,6 +58,7 @@ Bố cục, prompt, cấu hình và mã tác vụ gần nhất có thể còn tr
 | `GET /api/jobs/{id}/video` | 200 trả MP4 khi hoàn tất, 409 khi chưa có kết quả hoặc job là ảnh thử đồ |
 | `POST /api/looks` | Header `X-Studio: 1`, `X-Request-Id` như trên. Multipart theo một trong hai dạng: 1–6 `images` với `settings` (JSON: `prompt` bắt buộc, `seed`, `steps` 20/30/40), "ảnh N" trong prompt là ảnh thứ N gửi lên; hoặc `person` và `garment` với `settings` (JSON: `edit` thay chỉ dẫn thử đồ có sẵn, `seed`, `steps`). Ảnh PNG, JPG, WebP, cạnh ≥ 240 px, ≤ 24 MP, ≤ 20 MiB. 202 trả `id` của job `kind=look`. Máy ComfyUI trả 422 |
 | `POST /api/looks/{id}/edits` | Sửa một ảnh `look` đã xong bằng `settings` (JSON: `prompt`, `seed`, `steps`). Qwen chỉ đọc ảnh ghép đó, không đọc lại ảnh gốc. 202 trả job `kind=look` mới, ảnh cũ giữ nguyên |
+| `POST /api/swaps` | Thay đồ trên video. Multipart gồm `video` (MP4 hoặc MOV, ≤ 100 MiB), `top` và/hoặc `bottom`, hoặc `outfit` (ảnh như trên), và `settings` (JSON: `note`, `seconds` 3/5/10/15, `seed`). Header như trên. 202 trả job `kind=swap`, lấy MP4 ở `/api/jobs/{id}/video` |
 | `GET /api/jobs/{id}/image` | PNG ảnh thử đồ khi job `look` hoàn tất, 409 nếu chưa có |
 | `POST /api/looks/{id}/clips` | `settings` (JSON: `motion`, `profile` test/3s/3s_HQ, `seconds` 1–5 thay độ dài của profile, `fps` 16/24/32, `seed`; Wan luôn tạo 16 fps, mức cao hơn do FFmpeg nội suy) cho một job `look` đã xong. 202 trả job `kind=clip`, video tải ở `/video`. Trên CPU cả hai job là bản mô phỏng `ai=false` |
 

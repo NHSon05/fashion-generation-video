@@ -97,16 +97,18 @@ export function usePoll(
   }, [job?.id, job?.status]);
 }
 
-function Photo({
+export function Photo({
   label,
   file,
   pick,
   Icon,
+  video,
 }: {
   label: string;
   file?: File;
   pick: (f?: File) => void;
   Icon: typeof User;
+  video?: boolean;
 }) {
   const [url, setUrl] = useState("");
   useEffect(() => {
@@ -117,13 +119,23 @@ function Photo({
   }, [file]);
   return (
     <label className="lv-photo">
-      {url ? <img src={url} alt={label + " đã chọn"} /> : <Icon size={30} />}
+      {!url ? (
+        <Icon size={30} />
+      ) : video ? (
+        <video src={url} muted autoPlay loop playsInline />
+      ) : (
+        <img src={url} alt={label + " đã chọn"} />
+      )}
       <span>{file?.name || label}</span>
       <input
         type="file"
         hidden
         aria-label={label}
-        accept="image/jpeg,image/png,image/webp"
+        accept={
+          video
+            ? "video/mp4,video/quicktime"
+            : "image/jpeg,image/png,image/webp"
+        }
         onChange={(e) => {
           pick(e.target.files?.[0]);
           e.target.value = "";
@@ -133,7 +145,7 @@ function Photo({
   );
 }
 
-function Status({ job }: { job: Job | null }) {
+export function Status({ job }: { job: Job | null }) {
   if (!job) return null;
   return (
     <p

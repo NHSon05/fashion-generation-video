@@ -228,6 +228,50 @@ class FashionApiTest(unittest.TestCase):
         self.assertIn("Qwen 20 42", (self.root / look["id"] / "worker.log").read_text())
         self.assertIn("LowNoise 20 / 20", (self.root / clip["id"] / "worker.log").read_text())
 
+    def swap(self, seconds=3, source="walk.mp4", settings=None, **garments):
+        walk = self.folder / "walk.mp4"
+        if not walk.exists():
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=s=360x640:r=30:d=4",
+                            "-f", "lavfi", "-i", "sine=d=4", "-pix_fmt", "yuv420p", str(walk)], check=True)
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(walk), "-t", "0.5", "-an",
+                            str(self.folder / "short.mp4")], check=True)
+        files = {"video": (source, (self.folder / source).read_bytes())}
+        files |= {k: (v, (self.folder / v).read_bytes()) for k, v in garments.items()}
+        return self.client.post("/api/swaps", files=files,
+                                data={"settings": json.dumps({"seconds": seconds, **(settings or {})})})
+
+    def test_swap_inputs_and_cpu_stand_in(self):
+        for r in (self.swap(), self.swap(top="dress.png", outfit="dress.png"), self.swap(seconds=60, top="dress.png")):
+            self.assertEqual(r.status_code, 422)
+        for bad in (dict(source="dress.png"), dict(source="short.mp4"), dict(top="tiny.png")):
+            job = self.wait(self.swap(**{"top": "dress.png", **bad}).json()["id"])
+            self.assertEqual((job["status"], job["kind"]), ("failed", "media"), bad)
+        job = self.wait(self.swap(top="dress.png").json()["id"])
+        self.assertEqual((job["status"], job["kind"], job["ai"]), ("done", "swap", False), job.get("error"))
+        out = self.root / job["id"] / "result.mp4"
+        self.assertEqual((media.probe(out)[:2], media.frames(out)), ((480, 832), 72))
+        streams = subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type",
+                                           "-of", "csv=p=0", str(out)], text=True).split()
+        self.assertEqual(streams, ["video", "audio"])  # the clip keeps its sound
+        self.assertEqual(self.client.get(f"/api/jobs/{job['id']}/video").status_code, 200)
+
+    def test_swap_engine_with_stand_in_worker(self):
+        """Real fashion.swap and worker(), with a tiny script in place of WearAct."""
+        script = (
+            "import pathlib, shutil\n"
+            "assert all(pathlib.Path(p).is_file() for p in [VIDEO, *IMAGES])\n"
+            "print(PROMPT); print(W, H, FPS, SEED, len(IMAGES), flush=True)\nshutil.copy(VIDEO, OUT)\n"
+        )
+        with patch.object(service, "ENGINE", "fashion"), patch.object(fashion, "WEARACT_SRC", script), \
+                patch.object(fashion, "wearact", lambda: ({}, self.root)), \
+                patch.dict("os.environ", FASHION_ROOT=str(self.root), FASHION_PYTHON=sys.executable):
+            job = self.wait(self.swap(top="dress.png", bottom="person.png",
+                                      settings={"note": "pink silk"}).json()["id"])
+        self.assertEqual((job["status"], job["ai"]), ("done", True), job.get("error"))
+        log = (self.root / job["id"] / "worker.log").read_text()
+        for text in ("480 832 24 42 2", "upper-body garment", "bottoms", "[image2]", "Garment details: pink silk."):
+            self.assertIn(text, log)
+
     def test_worker_log_kept_when_model_fails(self):
         models = self.root / "models"
         models.mkdir()
@@ -300,7 +344,7 @@ class FashionEngineTest(unittest.TestCase):
                 if i["size"] > 100_000_000:
                     self.assertRegex(i["sha256"] or "", r"^[0-9a-f]{64}$", i["path"])
         total = {k: round(sum(i["size"] for i in v) / 1e9, 1) for k, v in fashion.MANIFEST.items()}
-        self.assertEqual(total, {"qwen": 57.7, "wan": 31.2})
+        self.assertEqual(total, {"qwen": 57.7, "wan": 31.2, "wearact_base": 14.2, "wearact": 10.0})
 
     def test_fetch_resumes_and_checks_sha(self):
         data = b"weights" * 1000

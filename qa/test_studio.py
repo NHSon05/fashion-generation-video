@@ -80,7 +80,7 @@ class StudioUI(unittest.TestCase):
 
     def open_tryon(self):
         self.p.goto(self.url)
-        self.p.get_by_role("navigation").get_by_text("Thay đồ", exact=True).click()
+        self.p.get_by_role("navigation").get_by_text("VACE", exact=True).click()
 
     def tearDown(self):
         self.assertEqual(self.errors, [])
@@ -135,7 +135,7 @@ class StudioUI(unittest.TestCase):
         self.p.locator(".t-slider select").select_option("9")
         self.p.get_by_role("navigation").get_by_text("Workflow", exact=True).click()
         expect(self.p.locator(".block")).to_have_count(5)
-        self.p.get_by_role("navigation").get_by_text("Thay đồ", exact=True).click()
+        self.p.get_by_role("navigation").get_by_text("VACE", exact=True).click()
         expect(self.p.locator(".t-slider select")).to_have_value("9")
 
     def png(self, color="pink"):
@@ -194,7 +194,7 @@ class StudioUI(unittest.TestCase):
         nav = page.get_by_role("navigation")
         nav.get_by_text("Workflow", exact=True).click()
         expect(page.locator(".block")).not_to_have_count(0)
-        nav.get_by_text("Thay đồ", exact=True).click()
+        nav.get_by_text("VACE", exact=True).click()
         expect(page.locator(".t-slider select")).to_have_value("9")
         expect(page.get_by_label("Prompt", exact=True)).to_have_value("Váy lụa hồng, giữ nếp gấp")
         if not page.get_by_label("Seed", exact=True).is_visible():
@@ -379,7 +379,7 @@ class StudioUI(unittest.TestCase):
         page.reload()
         expect(video).to_have_attribute("src", shown)
         expect(page.get_by_label("FPS")).to_have_value("24")
-        page.get_by_role("navigation").get_by_text("Thay đồ", exact=True).click()
+        page.get_by_role("navigation").get_by_text("VACE", exact=True).click()
         expect(page.locator(".t-right footer")).not_to_contain_text("Clip kiểm tra")
 
     def fake_photos(self, look, lose=lambda route: None):
@@ -478,6 +478,32 @@ class StudioUI(unittest.TestCase):
         expect(page.locator(".lv video")).to_be_visible(timeout=30000)
         link = page.get_by_role("link", name="Tải MP4")
         self.assertRegex(link.get_attribute("href"), r"^/api/jobs/[0-9a-f]{32}/video$")
+
+    def test_swap_clothes_on_a_video(self):
+        page = self.p
+        page.goto(self.url)
+        nav = page.get_by_role("navigation")
+        nav.get_by_text("Thay đồ", exact=True).click()
+        go = page.locator(".lv").get_by_role("button", name="Thay đồ", exact=True)
+        go.click()
+        expect(page.get_by_role("alert").filter(has_text="Chọn video")).to_be_visible()
+        with tempfile.TemporaryDirectory() as tmp:
+            walk, shirt = Path(tmp) / "walk.mp4", Path(tmp) / "shirt.png"
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=s=360x640:r=30:d=2",
+                            "-pix_fmt", "yuv420p", str(walk)], check=True)
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=pink:s=300x450",
+                            "-frames:v", "1", str(shirt)], check=True)
+            page.get_by_label("Video người mẫu", exact=True).set_input_files(walk)
+            page.get_by_label("Áo", exact=True).set_input_files(shirt)
+            page.get_by_label("Cả bộ hoặc váy liền", exact=True).set_input_files(shirt)
+            expect(page.get_by_alt_text("Áo đã chọn", exact=True)).to_have_count(0)  # an outfit replaces the top
+            go.click()
+            link = page.get_by_role("link", name="Tải MP4")
+            expect(link).to_be_visible(timeout=30000)
+        href = link.get_attribute("href")
+        page.reload()  # a finished run is still there after a reload
+        nav.get_by_text("Thay đồ", exact=True).click()
+        expect(link).to_have_attribute("href", href)
 
     def test_home_opens_workflow(self):
         page = self.p

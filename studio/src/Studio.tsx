@@ -54,6 +54,7 @@ import {
   ImagePlus,
 } from "lucide-react";
 import { TryOn, sampleFromSheet } from "./TryOn";
+import { SwapVideo } from "./SwapVideo";
 import { LookVideo, ended, post, usePoll, words, type Job } from "./LookVideo";
 
 const kinds = [
@@ -1704,8 +1705,9 @@ export default function Studio() {
           {(
             [
               ["flow", "Workflow", Workflow],
-              ["video", "Thay đồ", Shirt],
+              ["swap", "Thay đồ", Shirt],
               ["look", "Ảnh → Video", Clapperboard],
+              ["video", "VACE", Scan],
               ["plan", "Kế hoạch", BookOpen],
             ] as const
           ).map(([id, label, I]) => (
@@ -1751,6 +1753,8 @@ export default function Studio() {
       </header>
       {tab === "plan" ? (
         <iframe title="Kế hoạch dự án" className="planFrame" src="/plan.html" />
+      ) : tab === "swap" ? (
+        <SwapVideo engine={info?.engine} />
       ) : tab === "look" ? (
         <LookVideo engine={info?.engine} />
       ) : tab === "flow" ? (

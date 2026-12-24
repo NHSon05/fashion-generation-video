@@ -1,4 +1,5 @@
 """Model photo + garment → Qwen-Image-Edit-2511 look → Wan2.2 I2V A14B clip.
+Model video + garments → the same video in the new clothes (WearAct-480p, non-commercial license).
 
 Ported from notebooks/Fashion-TryOn-Colab-A100.ipynb. The models run in their own
 Python (Colab's CUDA torch, FASHION_PYTHON) with pinned libraries in a side folder;
@@ -27,6 +28,9 @@ HERE = Path(__file__).resolve().parent
 MANIFEST = json.loads((HERE / "fashion.json").read_text())
 QWEN_SRC = (HERE / "workers/qwen_look.py").read_text()
 WAN_SRC = (HERE / "workers/wan_clip.py").read_text()
+WEARACT_SRC = (HERE / "workers/wearact_swap.py").read_text()
+WEARACT_REPO = "https://github.com/TaobaoTmall-AlgorithmProducts/wearact.git"
+WEARACT_COMMIT = "a66095ecdbc322cd8526295cbc9ad4a220c0ad63"
 # width, height, frames at 16 fps, Wan steps
 PROFILES = {"test": (320, 480, 17, 14), "3s": (320, 480, 49, 20), "3s_HQ": (480, 720, 49, 30)}
 EDIT = (
@@ -89,6 +93,32 @@ class Compose(BaseModel):
     prompt: str = Field(min_length=1, max_length=1500)
     seed: int = Field(default=42, ge=0, le=2**31 - 1)
     steps: Literal[20, 30, 40] = 30
+
+
+class Swap(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    note: str = Field(default="", max_length=600)  # describes the garments; WearAct was tested with such prompts
+    seconds: Literal[3, 5, 10, 15] = 5  # taken from the start; a shorter video is used whole
+    seed: int = Field(default=42, ge=0, le=2**31 - 1)
+
+
+SWAP_FPS = 24
+# Upload field → how WearAct's own benchmark prompts name that part of the clothing.
+PARTS = {"top": "upper-body garment", "bottom": "bottoms", "outfit": "outfit"}
+SWAP_SIZES = [(480, 832), (544, 736), (640, 640), (736, 544), (832, 480)]  # width, height WearAct was trained on
+
+
+def swap_size(w, h):
+    return min(SWAP_SIZES, key=lambda s: abs(s[1] / s[0] - h / w))
+
+
+def swap_prompt(parts, note):
+    lines = [f"Using [image{i}] as the reference, replace the {PARTS[p]} worn by the person in the video "
+             f"with the one in [image{i}]." for i, p in enumerate(parts, 1)]
+    if note:
+        lines.append(f"Garment details: {note}.")
+    lines.append("Keep the person's face, hairstyle, body, movements, all other clothing and the background unchanged.")
+    return " ".join(lines)
 
 
 def shape(cfg):
@@ -280,6 +310,38 @@ def clip(t, cfg, report):
            env, report, cwd=root / "wan")
 
 
+def wearact_code(root):
+    """WearAct's own code at a pinned commit. Its license forbids sharing changed copies, so run it as published."""
+    repo = root / "wearact" / ("code-" + WEARACT_COMMIT[:12])
+    if not (repo / ".ok").exists():
+        shutil.rmtree(repo, ignore_errors=True)
+        repo.mkdir(parents=True)
+        env = dict(os.environ, GIT_LFS_SKIP_SMUDGE="1")
+        for args in (["init", "-q"], ["fetch", "-q", "--depth", "1", WEARACT_REPO, WEARACT_COMMIT],
+                     ["checkout", "-q", "FETCH_HEAD"]):
+            subprocess.run(["git", *args], cwd=repo, env=env, check=True)
+        (repo / ".ok").touch()
+    return repo
+
+
+def wearact():
+    root = models()
+    env = deps("wearact")
+    repo = wearact_code(root)
+    fetch(root / "wearact/base", MANIFEST["wearact_base"], 3_000_000_000)
+    fetch(root / "wearact/model", MANIFEST["wearact"], 3_000_000_000)
+    return env, repo
+
+
+def swap(t, cfg, parts, size, report):
+    env, repo = wearact()
+    root = models() / "wearact"
+    worker(t, WEARACT_SRC, dict(REPO=str(repo), BASE=str(root / "base"), CKPT=str(root / "model/model.safetensors"),
+                                VIDEO=str(t / "source.mp4"), IMAGES=[str(t / p) for p in parts],
+                                PROMPT=swap_prompt(parts, cfg.note), SEED=cfg.seed, W=size[0], H=size[1],
+                                FPS=SWAP_FPS, OUT=str(t / "draft.mp4")), env, report)
+
+
 def check_gpu():
     q = subprocess.run(["nvidia-smi", "--query-gpu=name,compute_cap,memory.total,memory.free",
                         "--format=csv,noheader,nounits"], capture_output=True, text=True)
@@ -296,15 +358,20 @@ def check_gpu():
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("command", choices=["check", "fetch"])
+    p.add_argument("--only", choices=["look", "swap"], help="look: Qwen + Wan2.2. swap: WearAct. Default: both")
     a = p.parse_args()
     try:
         check_gpu()
         if a.command == "fetch":
             root = models()
-            for stage in ("qwen", "wan"):
-                deps(stage)
-                fetch(root / stage, MANIFEST[stage], 3_000_000_000)
-            print("Model · Qwen-Image-Edit-2511 BF16 và Wan2.2 I2V A14B Q4_K_M khớp SHA-256.")
+            if a.only != "swap":
+                for stage in ("qwen", "wan"):
+                    deps(stage)
+                    fetch(root / stage, MANIFEST[stage], 3_000_000_000)
+                print("Model · Qwen-Image-Edit-2511 BF16 và Wan2.2 I2V A14B Q4_K_M khớp SHA-256.")
+            if a.only != "look":
+                wearact()
+                print("Model · WearAct-480p khớp SHA-256. Chỉ dùng phi thương mại (CC BY-NC-ND 4.0).")
     except (OSError, KeyError, RuntimeError, subprocess.SubprocessError) as exc:
         raise SystemExit(f"Kiểm tra thất bại · {exc}") from exc
 

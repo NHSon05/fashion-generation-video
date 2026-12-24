@@ -158,9 +158,10 @@ def recover():
         verdict = state.on_restart(job["status"])
         if verdict is None:
             continue
-        if job.get("kind") in ("look", "clip"):
+        if job.get("kind") in ("look", "clip", "swap"):
             state.advance(job, "failed", kind="restart",
-                          error="API khởi động lại khi đang chạy model. Bấm chạy lại: Wan tiếp tục từ bước đã lưu.")
+                          error="API khởi động lại khi đang chạy model. Bấm chạy lại"
+                          + ("." if job["kind"] == "swap" else ": Wan tiếp tục từ bước đã lưu."))
             save(rec.parent, job)
             continue
         if verdict == "resume" and ENGINE == "comfy" and slot.acquire(False):
@@ -262,7 +263,7 @@ def request_claim(x_request_id):
 
 
 def produce(key, job):
-    """Look (Qwen) or clip (Wan) job. On the CPU engine both are stand-ins with ai=false."""
+    """Look (Qwen), clip (Wan) or swap (WearAct) job. On the CPU engine both are stand-ins with ai=false."""
     d = ROOT / key
     t = d / "work"
     ai = ENGINE == "fashion"
@@ -274,7 +275,14 @@ def produce(key, job):
     try:
         t.mkdir(exist_ok=True)
         report("preparing")
-        if job["kind"] == "look":
+        if job["kind"] == "swap":
+            for name in job["images"]:
+                media.still(d / name)
+            for name in ["src", *job["images"]]:
+                (d / name).rename(t / name)
+            cfg = fashion.Swap(**job["swap"])
+            w, h, f = media.person_clip(t / "src", t / "source.mp4", cfg.seconds, fashion.SWAP_FPS, fashion.swap_size)
+        elif job["kind"] == "look":
             if job.get("parent"):  # a correction starts from the earlier look
                 shutil.copy(ROOT / job["parent"] / "look.png", d / "base")
             for name in job["images"]:
@@ -285,7 +293,19 @@ def produce(key, job):
         report("validated")
         if ai:
             report("submitting")
-        if job["kind"] == "look":
+        if job["kind"] == "swap":
+            if ai:
+                fashion.swap(t, cfg, job["images"], (w, h), report)
+            else:
+                (t / "source.mp4").rename(t / "draft.mp4")
+            if media.probe(t / "draft.mp4")[:2] != (w, h) or media.frames(t / "draft.mp4") != f:
+                raise ValueError("Video sai kích thước hoặc thiếu khung hình.")
+            # Bring back the sound of the original clip, if it has any.
+            media.trans("-i", t / "draft.mp4", "-t", cfg.seconds, "-i", t / "src", "-map", "0:v", "-map", "1:a:0?",
+                        "-map_metadata", "-1", "-c:v", "copy", "-c:a", "aac", "-movflags", "+faststart",
+                        t / "result.mp4")
+            (t / "result.mp4").replace(d / "result.mp4")
+        elif job["kind"] == "look":
             if ai:
                 cfg = job["look"]
                 if "edit" in cfg:
@@ -402,6 +422,30 @@ def new_clip(
     with claims:
         return enqueue(claim, key + cfg.model_dump_json(), [], dict(kind="clip", parent=key, clip=cfg.model_dump()),
                        produce)
+
+
+@app.post("/api/swaps", status_code=202)
+def new_swap(
+    settings: Annotated[str, Form()],
+    video: Annotated[UploadFile, File()],
+    top: UploadFile | None = None,
+    bottom: UploadFile | None = None,
+    outfit: UploadFile | None = None,
+    x_request_id: Annotated[str | None, Header()] = None,
+):
+    """The person in the video, wearing the given garments instead."""
+    fashion_engine()
+    if outfit and (top or bottom):
+        raise HTTPException(422, "Chọn cả bộ, hoặc áo và quần riêng, không gửi cả hai.")
+    garments = [(k, k, f, 20) for k, f in [("top", top), ("bottom", bottom), ("outfit", outfit)] if f]
+    if not garments:
+        raise HTTPException(422, "Cần ít nhất 1 ảnh trang phục.")
+    cfg, claim = settings_of(fashion.Swap, settings, x_request_id)
+    names = [name for name, *_ in garments]
+    with claims:
+        return enqueue(claim, "swap" + cfg.model_dump_json() + json.dumps(names),
+                       [("video", "src", video, 100), *garments],
+                       dict(kind="swap", swap=cfg.model_dump(), images=names), produce)
 
 
 def lookup(key):

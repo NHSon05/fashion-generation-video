@@ -1363,7 +1363,8 @@ label.placeholder:hover {
   border-radius: 8px;
   background: #0e0f11;
 }
-.lv-photo img {
+.lv-photo img,
+.lv-photo video {
   height: 85%;
 }
 .lv-go {
