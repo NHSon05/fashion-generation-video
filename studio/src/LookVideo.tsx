@@ -29,13 +29,22 @@ const profiles = {
 };
 export const ended = (j: Job | null) => !j || ["done", "failed"].includes(j.status);
 
-export async function post(url: string, body: FormData) {
+export async function post(
+  url: string,
+  body: FormData,
+  id: string = crypto.randomUUID(),
+) {
   // One id per click: a resend after a lost response gets the same job back.
-  const headers = { "X-Studio": "1", "X-Request-Id": crypto.randomUUID() };
+  const headers = { "X-Studio": "1", "X-Request-Id": id };
   for (let tries = 3; ; tries--) {
     try {
       const r = await fetch(url, { method: "POST", headers, body });
       const j = await r.json();
+      // The GPU slot frees a moment after the record says "done".
+      if (r.status === 409 && tries > 1) {
+        await new Promise((ok) => setTimeout(ok, 1500));
+        continue;
+      }
       if (!r.ok)
         throw Error(
           typeof j.detail === "string"
@@ -50,16 +59,34 @@ export async function post(url: string, body: FormData) {
   }
 }
 
-export function usePoll(job: Job | null, set: (j: Job) => void) {
+const lost = "Mất kết nối. Đang thử lại, không gửi lại tác vụ.";
+export function usePoll(
+  job: Job | null,
+  set: (j: Job) => void,
+  message: (m: string) => void,
+) {
   useEffect(() => {
     if (!job?.id || ended(job)) return;
     let stop = false,
+      down = false,
       t = 0;
     const tick = async () => {
       try {
         const r = await fetch("/api/jobs/" + job.id);
-        if (r.ok && !stop) set(await r.json());
-      } catch {}
+        if (stop) return;
+        if (r.status === 404)
+          return set({ ...job, status: "failed", error: "Máy chủ không còn tác vụ này." });
+        if (!r.ok) throw Error();
+        const j = await r.json();
+        if (stop) return;
+        if (down) message("");
+        down = false;
+        set(j);
+      } catch {
+        if (stop) return;
+        down = true;
+        message(lost);
+      }
       if (!stop) t = window.setTimeout(tick, 1500);
     };
     tick();
@@ -136,8 +163,8 @@ export function LookVideo({ engine }: { engine?: string }) {
     [approved, approve] = useState(false),
     [clip, setClip] = useState<Job | null>(null),
     [msg, message] = useState("");
-  usePoll(look, setLook);
-  usePoll(clip, setClip);
+  usePoll(look, setLook, message);
+  usePoll(clip, setClip, message);
   const busy = !ended(look) || !ended(clip);
   // Any change to what the look is made from makes the current look stale.
   const stale = () => {

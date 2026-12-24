@@ -73,8 +73,9 @@ const kinds = [
 type Kind = (typeof kinds)[number];
 const refs = ["ref1", "ref2", "ref3"] as const;
 type Asset = "video" | "matte" | "product" | "background" | (typeof refs)[number];
-// The order also numbers the images sent to Qwen.
 const assets: Asset[] = ["video", "product", "background", ...refs, "matte"];
+// Reading order of the cards on the canvas; empty ones are numbered this way.
+const photos = ["video", "product", "ref1", "background", "ref2", "ref3"] as const;
 const isRef = (id: string) => (refs as readonly string[]).includes(id);
 const title: Record<Kind, string> = {
   video: "Video gốc",
@@ -367,6 +368,30 @@ if (
 const hadGraph = !!storage.get("fashion.v1");
 const initial = start();
 if (!hadGraph && !standalone) initial.settings.prompt = "";
+// One picture of the photos → video flow and the video made from it.
+type Version = {
+  look: Job;
+  shot: Job | null;
+  note: string; // the correction that made it, empty for the first one
+  want: string; // clip settings to run once the look is done; empty waits for approval
+  req: string; // request id of that clip, kept so a reload cannot start it twice
+};
+type Runs = {
+  prompt: string;
+  seed: number;
+  files: string;
+  list: Version[]; // the last one is on screen
+};
+const noRuns: Runs = { prompt: "", seed: 0, files: "", list: [] };
+function savedRuns(): Runs {
+  try {
+    const r = JSON.parse(storage.get("fashion.runs") || "");
+    // A look without an id was still uploading; its files are gone.
+    return { ...noRuns, ...r, list: r.list.filter((v: Version) => v.look.id) };
+  } catch {
+    return noRuns;
+  }
+}
 type Tools = {
   cfg: Conf;
   patch: (s: Partial<Conf>) => void;
@@ -380,13 +405,17 @@ type Tools = {
   has: (id: string) => boolean;
   focus: (id: Kind) => void;
   addRef?: () => void;
-  linked: (id: string) => boolean;
+  sent: Asset[]; // images in the order the prompt counts them
   out: Out;
   setOut: (o: Partial<Out>) => void;
   engine?: string;
-  look: Job | null;
-  shot: Job | null;
-  redo: () => void;
+  version?: Version;
+  versions: number;
+  label: (k: Kind) => string;
+  edit: (text: string) => void;
+  back: () => void;
+  approve: () => void;
+  busy: boolean;
   run: () => void;
   runLabel: string;
   locked: boolean;
@@ -407,10 +436,6 @@ const titles: Record<Kind, string> = {
 };
 const colorOf = (k: Kind) =>
   k === "export" ? "#69d7ac" : k === "tryon" ? "#a599ff" : portColor(k);
-const wanTitle: Record<string, string> = {
-  video: "Ảnh người mẫu",
-  product: "Ảnh trang phục",
-};
 const portNames: Record<string, string> = {
   video: "Người mẫu",
   product: "Trang phục",
@@ -428,9 +453,9 @@ const portIcons: Record<string, typeof Film> = {
 function Composer({ t, still }: { t: Tools; still: boolean }) {
   const { cfg: c, patch, out, setOut } = t,
     wan = out.pipe === "wan";
-  const shown = assets.filter(
-    (k) => t.has(k) && t.urls[k] && (!wan || t.linked(k)),
-  );
+  const shown = wan
+    ? t.sent
+    : assets.filter((k) => t.has(k) && t.urls[k]);
   const [more, setMore] = useState(false);
   const numeric = (
     label: string,
@@ -446,8 +471,8 @@ function Composer({ t, still }: { t: Tools; still: boolean }) {
       <div className="refs">
         {wan && (
           <button
-            title={t.addRef ? "Thêm ảnh tham chiếu" : "Tối đa 3 ảnh thêm"}
-            aria-label="Thêm ảnh tham chiếu"
+            title={t.addRef ? "Thêm ảnh" : "Tối đa 6 ảnh"}
+            aria-label="Thêm ảnh"
             disabled={!t.addRef}
             onClick={t.addRef}
           >
@@ -457,11 +482,11 @@ function Composer({ t, still }: { t: Tools; still: boolean }) {
         {shown.map((k, i) => (
             <button
               key={k}
-              title={title[k]}
-              aria-label={"Tới " + title[k]}
+              title={t.label(k)}
+              aria-label={"Tới " + t.label(k)}
               onClick={() => t.focus(k)}
             >
-              {k !== "matte" && (k !== "video" || still) ? (
+              {k !== "matte" && (wan || k !== "video" || still) ? (
                 <img src={t.urls[k]} alt="" />
               ) : (
                 <video src={t.urls[k]} muted playsInline preload="metadata" />
@@ -474,7 +499,7 @@ function Composer({ t, still }: { t: Tools; still: boolean }) {
         aria-label="Prompt"
         placeholder={
           wan
-            ? "Mô tả cảnh: tư thế, ánh sáng, cách dùng từng ảnh (ảnh 1, ảnh 2…)"
+            ? "Ví dụ: người ở ảnh 1 và người ở ảnh 2 mặc váy ảnh 3, đi dạo trên bãi biển ảnh 4"
             : "Mô tả trang phục và những gì cần giữ nguyên…"
         }
         rows={4}
@@ -487,7 +512,7 @@ function Composer({ t, still }: { t: Tools; still: boolean }) {
         <textarea
           className="motion"
           aria-label="Chuyển động"
-          placeholder="Chuyển động: người mẫu xoay vai, bước tới, máy quay cố định…"
+          placeholder="Chuyển động (tùy chọn): xoay vai, bước tới, máy quay cố định…"
           rows={2}
           maxLength={1500}
           value={out.motion}
@@ -496,8 +521,8 @@ function Composer({ t, still }: { t: Tools; still: boolean }) {
       )}
       {wan && shown.length > 3 && (
         <small>
-          Qwen cho kết quả tốt nhất với 1–3 ảnh. Thêm ảnh có thể làm sai chi tiết
-          trang phục.
+          Qwen cho kết quả tốt nhất với 1–3 ảnh. Nhiều ảnh hơn dễ lẫn khuôn mặt
+          hoặc trang phục.
         </small>
       )}
       {more && (
@@ -635,16 +660,17 @@ function Numeric(p: {
 }
 function Block({ id, data, selected }: NodeProps) {
   const kind = id as Kind,
-    I = icons[kind],
     t = data.t as Tools,
+    I = t.out.pipe === "wan" && photos.includes(id as any) ? ImagePlus : icons[kind],
     { cfg: c, patch, urls, names, result, status } = t,
     asset = kind as Asset,
     url = urls[asset];
   const [playing, play] = useState(false);
   const upload = (assets as string[]).includes(id),
     wan = t.out.pipe === "wan",
-    photo = wan && t.look?.status === "done" ? t.look : null,
-    image = id === "product" || id === "background" || isRef(id),
+    photo = wan && t.version?.look.status === "done" ? t.version.look : null,
+    image = wan || id === "product" || id === "background" || isRef(id),
+    name = wan && upload ? t.label(kind) : title[kind],
     still = image || (id === "video" && Boolean(data.still)),
     sampled = !!names[asset]?.startsWith("Mẫu · "),
     shows = id === "tryon" || id === "export";
@@ -661,11 +687,11 @@ function Block({ id, data, selected }: NodeProps) {
         {id === "tryon" && wan
           ? "Kết quả · Qwen + Wan 2.2"
           : wan && upload
-            ? wanTitle[id] || title[kind]
+            ? name
             : titles[kind]}
         <button
           className="nodrag"
-          title={"Xóa " + title[kind]}
+          title={"Xóa " + name}
           onClick={() => t.drop(kind)}
         >
           <X size={14} />
@@ -676,21 +702,21 @@ function Block({ id, data, selected }: NodeProps) {
           <Handle
             type="source"
             position={Position.Right}
-            title={"Nối " + title[kind]}
+            title={"Nối " + name}
             style={{ color: portColor(id) }}
           >
             <I size={14} />
           </Handle>
         )}
         {ports.map((p, i) => {
-          const P = portIcons[p];
+          const P = wan && id === "tryon" ? ImagePlus : portIcons[p];
           return (
             <Handle
               key={p}
               type="target"
               id={p}
               position={Position.Left}
-              title={portNames[p]}
+              title={wan ? "Ảnh" : portNames[p]}
               style={{
                 color: colors[p],
                 top: id === "tryon" ? 330 + i * 52 : 28,
@@ -706,9 +732,9 @@ function Block({ id, data, selected }: NodeProps) {
               id={"file-" + id}
               type="file"
               hidden
-              aria-label={title[kind]}
+              aria-label={name}
               accept={
-                image || (id === "video" && wan)
+                image
                   ? "image/jpeg,image/png,image/webp"
                   : id === "video"
                     ? "image/jpeg,image/png,image/webp,video/mp4"
@@ -723,23 +749,25 @@ function Block({ id, data, selected }: NodeProps) {
             {!url ? (
               <label className="placeholder" htmlFor={"file-" + id}>
                 <I size={30} />
-                {id === "product"
-                  ? "Chọn ảnh trang phục"
-                  : id === "background"
-                    ? "Chọn ảnh nền"
-                    : id === "video"
-                      ? wan
-                        ? "Chọn ảnh người mẫu"
-                        : "Chọn ảnh hoặc video MP4"
-                      : isRef(id)
-                        ? "Chọn giày, túi, đạo cụ…"
+                {wan
+                  ? "Chọn ảnh bất kỳ"
+                  : id === "product"
+                    ? "Chọn ảnh trang phục"
+                    : id === "background"
+                      ? "Chọn ảnh nền"
+                      : id === "video"
+                        ? "Chọn ảnh hoặc video MP4"
                         : "Chọn video mask MP4"}
-                {(id === "background" || isRef(id)) && <small>Tùy chọn</small>}
+                {wan ? (
+                  <small>Người, trang phục, nền, đạo cụ…</small>
+                ) : (
+                  id === "background" && <small>Tùy chọn</small>
+                )}
               </label>
             ) : still ? (
               <img
                 draggable={false}
-                alt={id === "video" ? "Ảnh người mẫu" : title[kind]}
+                alt={!wan && id === "video" ? "Ảnh người mẫu" : name}
                 src={url}
               />
             ) : standalone && sampled && !playing ? (
@@ -818,20 +846,7 @@ function Block({ id, data, selected }: NodeProps) {
                   alt="Ảnh ghép"
                   src={`/api/jobs/${photo.id}/image`}
                 />
-                <div className="approve nodrag">
-                  <span>
-                    {status ||
-                      (photo.ai
-                        ? "Kiểm tra mặt, tay, trang phục rồi tạo video."
-                        : "Mô phỏng CPU · chưa ghép ảnh")}
-                  </span>
-                  <button disabled={t.locked} onClick={t.redo}>
-                    Làm lại ảnh
-                  </button>
-                  <button className="primary" disabled={t.locked} onClick={t.run}>
-                    Duyệt & tạo video
-                  </button>
-                </div>
+                {status && <div className="over">{status}</div>}
               </>
             ) : (
               <div className="placeholder">
@@ -862,7 +877,51 @@ function Block({ id, data, selected }: NodeProps) {
           {status} ↓
         </a>
       )}
+      {id === "tryon" && wan && <Review key={t.version?.look.id} t={t} />}
       {id === "tryon" && <Composer t={t} still={Boolean(data.still)} />}
+    </div>
+  );
+}
+// Below the result: correct the picture with a prompt, then approve it for the video.
+function Review({ t }: { t: Tools }) {
+  const [text, setText] = useState("");
+  const v = t.version;
+  if (!v || t.busy) return null;
+  const ready = v.look.status === "done";
+  const send = () => text.trim() && !t.locked && t.edit(text.trim());
+  return (
+    <div className="review nodrag nowheel nopan">
+      {v.note && <small>Bản sửa: {v.note}</small>}
+      {ready && (
+        <div className="ask">
+          <input
+            aria-label="Muốn sửa gì?"
+            placeholder="Chưa ưng? Nhập chỗ cần sửa, ví dụ: đổi nền sang buổi tối"
+            maxLength={1500}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              // Enter also confirms a Vietnamese input-method composition.
+              if (e.key === "Enter" && !e.nativeEvent.isComposing) send();
+            }}
+          />
+          <button disabled={t.locked || !text.trim()} onClick={send}>
+            Sửa ảnh
+          </button>
+        </div>
+      )}
+      <div className="ask">
+        {t.versions > 1 && (
+          <button disabled={t.locked} onClick={t.back}>
+            Quay lại bản trước
+          </button>
+        )}
+        {ready && v.shot?.status !== "done" && (
+          <button className="primary" disabled={t.locked} onClick={t.approve}>
+            Duyệt & tạo video
+          </button>
+        )}
+      </div>
     </div>
   );
 }
@@ -901,7 +960,7 @@ export default function Studio() {
   const [nodes, setNodes, onNodesChange] = useNodesState(initial.nodes),
     [edges, setEdges, onEdgesChange] = useEdgesState(initial.edges);
   const [cfg, setCfg] = useState<Conf>(initial.settings),
-    [tab, setTab] = useState("video"),
+    [tab, setTab] = useState(standalone ? "video" : "flow"),
     [epoch, reset] = useState(0);
   const [out, setOutState] = useState<Out>(initial.out || outInit);
   const setOut = (o: Partial<Out>) => setOutState((old) => ({ ...old, ...o }));
@@ -1061,8 +1120,6 @@ export default function Studio() {
       .then((r) => r.json())
       .then((i) => {
         setInfo(i);
-        // The A100 machine only runs the look → video flow.
-        if (i.engine === "fashion") setTab("look");
         if (i.engine === "fashion") setOut({ pipe: "wan" });
         if (i.engine === "comfy") setOut({ pipe: "vace" });
       })
@@ -1317,11 +1374,22 @@ export default function Studio() {
       "Đồ thị hợp lệ. Bản HTML chỉ kiểm tra kết nối và tham số. Dùng notebook T4 hoặc Studio có GPU để render.",
     );
   }
-  const [look, setLook] = useState<Job | null>(null),
-    [shot, setShot] = useState<Job | null>(null),
-    [lookKey, setLookKey] = useState("");
-  usePoll(look, setLook);
-  usePoll(shot, setShot);
+  const [runs, setRuns] = useState<Runs>(savedRuns);
+  const version = runs.list.at(-1),
+    look = version?.look || null,
+    shot = version?.shot || null;
+  useEffect(() => {
+    if (!standalone) storage.set("fashion.runs", JSON.stringify(runs));
+  }, [runs]);
+  const setLast = (v: Partial<Version>) =>
+    setRuns((r) => ({
+      ...r,
+      list: r.list.map((old, i) =>
+        i === r.list.length - 1 ? { ...old, ...v } : old,
+      ),
+    }));
+  usePoll(look, (look) => setLast({ look }), message);
+  usePoll(shot, (shot) => setLast({ shot }), message);
   const wanBusy = !ended(look) || !ended(shot);
   const linked = (id: string) =>
     edges.some(
@@ -1329,72 +1397,102 @@ export default function Studio() {
         e.source === id &&
         (e.target === "tryon" || (id === "video" && e.target === "clip")),
     );
-  // Whatever the look was made from. A different key means the look is stale.
-  const keyOf = (seed: number) =>
-    JSON.stringify([
-      cfg.prompt.trim(),
-      seed,
-      assets
-        .filter((k) => k !== "matte" && linked(k) && files[k])
-        .map((k) => [k, files[k]!.name, files[k]!.size, files[k]!.lastModified]),
-    ]);
-  const fresh = lookKey === keyOf(cfg.seed);
-  async function makeLook(seed: number) {
-    const body = new FormData();
-    body.set("settings", JSON.stringify({ seed, scene: cfg.prompt.trim() }));
-    body.set("person", files.video!);
-    body.set("garment", files.product!);
-    if (linked("background") && files.background)
-      body.set("background", files.background);
-    for (const k of refs) if (linked(k) && files[k]) body.append("refs", files[k]!);
-    setShot(null);
-    setLookKey(keyOf(seed));
-    setLook({ id: "", status: "sending" });
-    try {
-      setLook({ id: await post("/api/looks", body), status: "queued" });
-    } catch (e) {
-      setLook(null);
-      message(String(e));
-    }
-  }
-  async function makeShot() {
+  // Images count in the order they were picked, so adding one never renumbers the others.
+  const sent = (Object.keys(files) as Asset[]).filter(
+    (k) => k !== "matte" && has(k) && linked(k) && files[k],
+  );
+  const label = (k: Kind) => {
+    if (!wan || !(photos as readonly string[]).includes(k)) return title[k];
+    const empty = photos.filter((p) => has(p) && !sent.includes(p));
+    const at = [...sent, ...empty].indexOf(k as Asset);
+    return at < 0 ? "Thêm ảnh" : "Ảnh " + (at + 1);
+  };
+  const picked = JSON.stringify(
+    sent.map((k) => [files[k]!.name, files[k]!.size, files[k]!.lastModified]),
+  );
+  // After a reload the files are gone, which does not make the result stale.
+  const fresh =
+    !!version &&
+    runs.prompt === cfg.prompt.trim() &&
+    runs.seed === cfg.seed &&
+    (!sent.length || runs.files === picked);
+  // Without its own motion text, Wan reads the prompt and every correction so far.
+  const clipOf = (seed: number, texts: string[]) => {
     const { pipe, motion, ...rest } = out;
+    const text = motion.trim() || texts.filter(Boolean).join(". ");
+    return JSON.stringify({ ...rest, seed, motion: text.slice(0, 1500) });
+  };
+  const want = clipOf(runs.seed, [runs.prompt, ...runs.list.map((v) => v.note)]);
+  // Runs the wanted clip once its look is done, also after a reload.
+  useEffect(() => {
+    if (!version?.want || look?.status !== "done" || shot?.id || (shot && ended(shot)))
+      return;
     const body = new FormData();
-    body.set(
-      "settings",
-      JSON.stringify({
-        ...rest,
-        seed: cfg.seed,
-        ...(motion.trim() ? { motion: motion.trim() } : {}),
-      }),
+    body.set("settings", version.want);
+    setLast({ shot: { id: "", status: "sending" } });
+    post(`/api/looks/${look.id}/clips`, body, version.req).then(
+      (id) => setLast({ shot: { id, status: "queued" } }),
+      (e) => setLast({ shot: { id: "", status: "failed", error: e.message } }),
     );
-    setShot({ id: "", status: "sending" });
+  }, [look?.id, look?.status, version?.req]);
+  const makeShot = () =>
+    setLast({ want, req: crypto.randomUUID(), shot: { id: "", status: "sending" } });
+  async function makeLook(url: string, body: FormData, next: Runs) {
+    const before = runs;
+    setRuns(next);
     try {
-      setShot({
-        id: await post(`/api/looks/${look!.id}/clips`, body),
-        status: "queued",
-      });
+      setLast({ look: { id: await post(url, body), status: "queued" } });
     } catch (e) {
-      setShot(null);
-      message(String(e));
+      setRuns(before);
+      message((e as Error).message);
     }
   }
-  async function runWan(seed = cfg.seed, again = false) {
+  const newVersion = (note: string, want: string): Version => ({
+    look: { id: "", status: "sending" },
+    shot: null,
+    note,
+    want,
+    req: crypto.randomUUID(),
+  });
+  function editLook(note: string) {
+    message("");
+    const body = new FormData();
+    body.set("settings", JSON.stringify({ prompt: note, seed: cfg.seed }));
+    makeLook(`/api/looks/${look!.id}/edits`, body, {
+      ...runs,
+      list: [...runs.list, newVersion(note, "")],
+    });
+  }
+  function runWan() {
     message("");
     if (standalone)
       return message("Bản HTML chỉ thử giao diện. Mở Studio để tạo video.");
     if (!has("tryon")) return message("Thêm node Try-On để nhận kết quả.");
-    for (const [k, name] of [
-      ["video", "ảnh người mẫu"],
-      ["product", "ảnh trang phục"],
-    ] as const)
-      if (!linked(k) || !files[k]) return message(`Chọn và nối ${name}.`);
-    if (!files.video!.type.startsWith("image/"))
-      return message("Luồng này cần ảnh người mẫu, không phải video.");
-    if (!Number.isInteger(seed) || seed < 0 || seed > 2147483647)
+    if (!Number.isInteger(cfg.seed) || cfg.seed < 0 || cfg.seed > 2147483647)
       return message("Kiểm tra lại seed.");
-    if (!again && fresh && look?.status === "done") return makeShot();
-    return makeLook(seed);
+    if (fresh && look?.status === "done" && !(shot?.status === "done" && version!.want === want))
+      return makeShot();
+    const prompt = cfg.prompt.trim();
+    if (!sent.length) return message("Chọn và nối ít nhất 1 ảnh.");
+    if (sent.some((k) => !files[k]!.type.startsWith("image/")))
+      return message("Luồng này chỉ nhận ảnh, không nhận video.");
+    if (!prompt) return message("Nhập prompt mô tả video bạn muốn.");
+    for (const [, n] of prompt.matchAll(/(?:ảnh|hình|image|picture)\s*(\d)(?!\w)/giu))
+      if (+n < 1 || +n > sent.length)
+        return message(`Prompt nhắc ảnh ${n} nhưng mới có ${sent.length} ảnh.`);
+    // Nothing changed since the finished video: the same seed would only repeat it.
+    const seed =
+      fresh && look?.status === "done" ? (cfg.seed + 1) % 2147483648 : cfg.seed;
+    patch({ seed });
+    const body = new FormData();
+    body.set("settings", JSON.stringify({ prompt, seed }));
+    for (const k of sent) body.append("images", files[k]!);
+    makeLook("/api/looks", body, {
+      prompt,
+      seed,
+      files: picked,
+      list: [newVersion("", clipOf(seed, [prompt]))],
+    });
   }
   const go = () => (wan ? runWan() : submitFlow());
   const urls = {
@@ -1443,12 +1541,13 @@ export default function Studio() {
   } as Tools;
   const step = !ended(shot) ? shot : !ended(look) ? look : null,
     failed = [shot, look].find((j) => j?.status === "failed");
+  const stage = step === look && !version?.want ? "Sửa ảnh" : step === look ? "1/2 Ghép ảnh" : "2/2 Tạo video";
   const runLabel = wan
     ? step
-      ? words[step.status]
-      : fresh && look?.status === "done"
-        ? "Tạo video"
-        : "Tạo ảnh ghép"
+      ? stage
+      : fresh && shot?.status === "done" && version!.want === want
+        ? "Tạo bản khác"
+        : "Tạo video"
     : busy
       ? states[job!.status]
       : isAI
@@ -1459,36 +1558,38 @@ export default function Studio() {
     (!standalone && !info?.ffmpeg);
   if (wan)
     Object.assign(tools, {
-      result:
-        fresh && shot?.status === "done" ? `/api/jobs/${shot.id}/video` : "",
+      result: shot?.status === "done" ? `/api/jobs/${shot.id}/video` : "",
       status: step
-        ? words[step.status] + (step.log ? " · " + step.log : "")
+        ? `${stage} · ${words[step.status]}${step.log ? " · " + step.log : ""}`
         : failed
           ? "Lỗi · " + failed.error
-          : shot?.status === "done" && fresh
-            ? shot.ai
-              ? "Tải MP4 AI"
-              : "Tải clip mô phỏng · chưa có chuyển động"
-            : look && !fresh
-              ? "Đầu vào đã đổi. Tạo lại ảnh ghép."
+          : shot?.status === "done"
+            ? (shot.ai
+                ? "Tải MP4 AI"
+                : "Tải clip mô phỏng · chưa ghép ảnh, chưa có chuyển động") +
+              (fresh && version!.want === want ? "" : " · của cấu hình trước")
+            : look?.status === "done"
+              ? look.ai
+                ? "Kiểm tra mặt, tay, trang phục rồi duyệt."
+                : "Mô phỏng CPU · chưa ghép ảnh"
               : "",
     });
-  const nextRef = refs.find((r) => !has(r));
+  const nextRef = photos.find((r) => !has(r));
   Object.assign(tools, {
     has,
     focus: insert,
     addRef: nextRef && has("tryon") ? () => insert(nextRef) : undefined,
-    linked,
+    sent,
+    label,
     out,
     setOut,
     engine: info?.engine,
-    look: fresh || !ended(look) ? look : null,
-    shot,
-    redo: () => {
-      const seed = cfg.seed < 2147483647 ? cfg.seed + 1 : 0;
-      patch({ seed });
-      runWan(seed, true);
-    },
+    version,
+    versions: runs.list.length,
+    busy: wanBusy,
+    edit: editLook,
+    back: () => setRuns((r) => ({ ...r, list: r.list.slice(0, -1) })),
+    approve: makeShot,
     run: go,
     runLabel,
     locked,
@@ -1741,7 +1842,9 @@ export default function Studio() {
                 fitViewOptions={{
                   padding: 0.1,
                   maxZoom: 1.25,
-                  ...(window.innerWidth < 700 && has("video")
+                  ...(window.innerWidth < 700 && wan && has("tryon")
+                    ? { nodes: [{ id: "tryon" }] }
+                    : window.innerWidth < 700 && has("video")
                     ? {
                         nodes: [
                           { id: "video" },
@@ -1862,7 +1965,7 @@ export default function Studio() {
                           return (
                             <button key={k} onClick={() => insert(k)}>
                               <I color={colorOf(k)} size={17} />
-                              {titles[k]}
+                              {wan && (assets as string[]).includes(k) ? label(k) : titles[k]}
                               {has(k) ? (
                                 <Focus size={15} />
                               ) : (
