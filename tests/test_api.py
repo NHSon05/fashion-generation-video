@@ -54,6 +54,12 @@ def synthetic(folder):
         )
 
 
+def settle():
+    # The record turns final just before the worker's finally frees the slot.
+    assert service.slot.acquire(timeout=5), "slot never freed"
+    service.slot.release()
+
+
 class StudioTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -85,6 +91,7 @@ class StudioTest(unittest.TestCase):
         for i in range(200):
             obj = self.client.get(path).json()
             if obj["status"] in ["done", "failed"]:
+                settle()
                 return path, obj
             time.sleep(0.07)
         self.fail("timeout")

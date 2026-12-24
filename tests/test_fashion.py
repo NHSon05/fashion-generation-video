@@ -16,6 +16,12 @@ from fastapi.testclient import TestClient
 from gpu import app as service, fashion, media, state
 
 
+def settle():
+    # The record turns final just before the worker's finally frees the slot.
+    assert service.slot.acquire(timeout=5), "slot never freed"
+    service.slot.release()
+
+
 def image(folder, name, color, size="300x450"):
     path = folder / name
     subprocess.run(
@@ -57,6 +63,7 @@ class FashionApiTest(unittest.TestCase):
         for _ in range(300):
             job = self.client.get(f"/api/jobs/{key}").json()
             if job["status"] in state.END:
+                settle()
                 return job
             time.sleep(0.05)
         self.fail("timeout")
