@@ -296,14 +296,13 @@ def produce(key, job):
         if job["kind"] == "swap":
             if ai:
                 fashion.swap(t, cfg, job["images"], (w, h), report)
+                if media.probe(t / "draft.mp4")[:2] != (w, h) or media.frames(t / "draft.mp4") != f:
+                    raise ValueError("Video sai kích thước hoặc thiếu khung hình.")
+                # Bring back the sound of the original clip, if it has any.
+                media.trans("-i", t / "draft.mp4", "-i", t / "source.mp4", "-map", "0:v", "-map", "1:a?",
+                            "-c", "copy", "-movflags", "+faststart", t / "result.mp4")
             else:
-                (t / "source.mp4").rename(t / "draft.mp4")
-            if media.probe(t / "draft.mp4")[:2] != (w, h) or media.frames(t / "draft.mp4") != f:
-                raise ValueError("Video sai kích thước hoặc thiếu khung hình.")
-            # Bring back the sound of the original clip, if it has any.
-            media.trans("-i", t / "draft.mp4", "-t", cfg.seconds, "-i", t / "src", "-map", "0:v", "-map", "1:a:0?",
-                        "-map_metadata", "-1", "-c:v", "copy", "-c:a", "aac", "-movflags", "+faststart",
-                        t / "result.mp4")
+                (t / "source.mp4").rename(t / "result.mp4")
             (t / "result.mp4").replace(d / "result.mp4")
         elif job["kind"] == "look":
             if ai:

@@ -495,6 +495,10 @@ class StudioUI(unittest.TestCase):
                             "-frames:v", "1", str(shirt)], check=True)
             page.get_by_label("Video người mẫu", exact=True).set_input_files(walk)
             page.get_by_label("Áo", exact=True).set_input_files(shirt)
+            page.get_by_label("Quần hoặc chân váy", exact=True).set_input_files(shirt)
+            page.get_by_role("button", name="Bỏ ảnh Quần hoặc chân váy").click()
+            expect(page.get_by_alt_text("Quần hoặc chân váy đã chọn", exact=True)).to_have_count(0)
+            expect(page.get_by_alt_text("Áo đã chọn", exact=True)).to_be_visible()
             page.get_by_label("Cả bộ hoặc váy liền", exact=True).set_input_files(shirt)
             expect(page.get_by_alt_text("Áo đã chọn", exact=True)).to_have_count(0)  # an outfit replaces the top
             go.click()

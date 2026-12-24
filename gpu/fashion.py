@@ -142,7 +142,7 @@ def interpreter():
 FETCH_THREADS = 6
 
 
-def fetch(folder, items, reserve, client=None):
+def fetch(folder, items, reserve, client=None, report=None):
     """Download pinned files with resume, then check size and SHA-256 before use."""
     folder.mkdir(parents=True, exist_ok=True)
     # shortcut: a file hashed once is trusted while its size and mtime stay the same; delete this
@@ -177,6 +177,8 @@ def fetch(folder, items, reserve, client=None):
     need = sum(i["size"] for i in todo)
     if need and shutil.disk_usage(folder).free < need + reserve:
         raise RuntimeError(f"Thiếu đĩa: cần {need / 1e9:.1f} GB cho model.")
+    if need and report:
+        report("rendering", log=f"Đang tải {need / 1e9:.1f} GB model còn thiếu, chỉ cần tải một lần mỗi phiên")
     own = client is None
     client = client or httpx.Client(follow_redirects=True, timeout=httpx.Timeout(150, connect=20))
     lock = threading.Lock()
@@ -291,7 +293,7 @@ def worker(d, source, cfg, env, report, python=None, cwd=None, limit=None):
 def look(t, edit, cfg, images, report):
     root = models()
     env = deps("qwen")
-    fetch(root / "qwen", MANIFEST["qwen"], 4_000_000_000)
+    fetch(root / "qwen", MANIFEST["qwen"], 4_000_000_000, report=report)
     worker(t, QWEN_SRC, dict(MODEL=str(root / "qwen"), IMAGES=[str(t / name) for name in images],
                              EDIT=edit, SEED=cfg.seed, N=cfg.steps, OUT=str(t / "look.png")), env, report)
 
@@ -300,7 +302,7 @@ def clip(t, cfg, report):
     root = models()
     w, h, f, steps = shape(cfg)
     env = deps("wan")
-    fetch(root / "wan", MANIFEST["wan"], 3_000_000_000)
+    fetch(root / "wan", MANIFEST["wan"], 3_000_000_000, report=report)
     # Step cache keyed by inputs: a rerun after a crash continues from the saved steps.
     look_sha = hashlib.sha256((t / "look.png").read_bytes()).hexdigest()
     cache = root / "steps" / tag(cfg.model_dump(exclude={"fps"}), look_sha, WAN_SRC)
@@ -324,17 +326,17 @@ def wearact_code(root):
     return repo
 
 
-def wearact():
+def wearact(report=None):
     root = models()
     env = deps("wearact")
     repo = wearact_code(root)
-    fetch(root / "wearact/base", MANIFEST["wearact_base"], 3_000_000_000)
-    fetch(root / "wearact/model", MANIFEST["wearact"], 3_000_000_000)
+    fetch(root / "wearact/base", MANIFEST["wearact_base"], 3_000_000_000, report=report)
+    fetch(root / "wearact/model", MANIFEST["wearact"], 3_000_000_000, report=report)
     return env, repo
 
 
 def swap(t, cfg, parts, size, report):
-    env, repo = wearact()
+    env, repo = wearact(report)
     root = models() / "wearact"
     worker(t, WEARACT_SRC, dict(REPO=str(repo), BASE=str(root / "base"), CKPT=str(root / "model/model.safetensors"),
                                 VIDEO=str(t / "source.mp4"), IMAGES=[str(t / p) for p in parts],

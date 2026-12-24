@@ -240,6 +240,10 @@ class FashionApiTest(unittest.TestCase):
         return self.client.post("/api/swaps", files=files,
                                 data={"settings": json.dumps({"seconds": seconds, **(settings or {})})})
 
+    def codecs(self, key):
+        return subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type", "-of",
+                                        "csv=p=0", str(self.root / key / "result.mp4")], text=True).split()
+
     def test_swap_inputs_and_cpu_stand_in(self):
         for r in (self.swap(), self.swap(top="dress.png", outfit="dress.png"), self.swap(seconds=60, top="dress.png")):
             self.assertEqual(r.status_code, 422)
@@ -250,9 +254,7 @@ class FashionApiTest(unittest.TestCase):
         self.assertEqual((job["status"], job["kind"], job["ai"]), ("done", "swap", False), job.get("error"))
         out = self.root / job["id"] / "result.mp4"
         self.assertEqual((media.probe(out)[:2], media.frames(out)), ((480, 832), 72))
-        streams = subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type",
-                                           "-of", "csv=p=0", str(out)], text=True).split()
-        self.assertEqual(streams, ["video", "audio"])  # the clip keeps its sound
+        self.assertEqual(self.codecs(job["id"]), ["video", "audio"])  # the clip keeps its sound
         self.assertEqual(self.client.get(f"/api/jobs/{job['id']}/video").status_code, 200)
 
     def test_swap_engine_with_stand_in_worker(self):
@@ -263,10 +265,17 @@ class FashionApiTest(unittest.TestCase):
             "print(PROMPT); print(W, H, FPS, SEED, len(IMAGES), flush=True)\nshutil.copy(VIDEO, OUT)\n"
         )
         with patch.object(service, "ENGINE", "fashion"), patch.object(fashion, "WEARACT_SRC", script), \
-                patch.object(fashion, "wearact", lambda: ({}, self.root)), \
+                patch.object(fashion, "wearact", lambda report: ({}, self.root)), \
                 patch.dict("os.environ", FASHION_ROOT=str(self.root), FASHION_PYTHON=sys.executable):
             job = self.wait(self.swap(top="dress.png", bottom="person.png",
                                       settings={"note": "pink silk"}).json()["id"])
+            # Sound FFmpeg cannot read must stop the job before the GPU run, not throw its result away.
+            raw = (self.folder / "walk.mp4").read_bytes()
+            (self.folder / "mute.mp4").write_bytes(raw.replace(b"mp4a", b"zzzz").replace(b"esds", b"free"))
+            broken = self.wait(self.swap(source="mute.mp4", top="dress.png").json()["id"])
+        self.assertEqual((broken["status"], broken["kind"]), ("failed", "media"))
+        self.assertFalse((self.root / broken["id"] / "worker.log").exists())
+        self.assertEqual(self.codecs(job["id"]), ["video", "audio"])
         self.assertEqual((job["status"], job["ai"]), ("done", True), job.get("error"))
         log = (self.root / job["id"] / "worker.log").read_text()
         for text in ("480 832 24 42 2", "upper-body garment", "bottoms", "[image2]", "Garment details: pink silk."):
@@ -363,11 +372,13 @@ class FashionEngineTest(unittest.TestCase):
             d = Path(tmp)
             (d / "w").mkdir()
             (d / "w/model.bin.partial").write_bytes(data[:1500])
-            fashion.fetch(d, [item], reserve=0, client=c)
+            told = []
+            fashion.fetch(d, [item], reserve=0, client=c, report=lambda status, log: told.append(log))
+            self.assertIn("Đang tải", told[0])
             self.assertEqual((d / "w/model.bin").read_bytes(), data)
             self.assertEqual(seen, ["bytes=1500-"])
-            fashion.fetch(d, [item], reserve=0, client=c)  # cached: no new request
-            self.assertEqual(len(seen), 1)
+            fashion.fetch(d, [item], reserve=0, client=c, report=lambda *a, **k: told.append(a))  # cached
+            self.assertEqual((len(seen), len(told)), (1, 1))
             with patch.object(fashion.hashlib, "file_digest", side_effect=AssertionError("re-hashed")):
                 fashion.fetch(d, [item], reserve=0, client=c)  # unchanged file: no 57 GB re-hash per job
             (d / ".sha256-ok.json").write_text('{"half')

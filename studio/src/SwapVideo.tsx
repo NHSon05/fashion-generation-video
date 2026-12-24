@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Clapperboard, Download, Play, Shirt } from "lucide-react";
+import { Clapperboard, Download, Play, Shirt, X } from "lucide-react";
 import { Photo, Status, ended, post, usePoll, type Job } from "./LookVideo";
 
 // Model video + garments → the same video in the new clothes (WearAct on the A100 engine).
@@ -87,13 +87,24 @@ export function SwapVideo({ engine }: { engine?: string }) {
         <h2>2 · Áo quần mới</h2>
         <div className="lv-pair">
           {(Object.keys(parts) as Part[]).map((part) => (
-            <Photo
-              key={part}
-              label={parts[part]}
-              file={garments[part]}
-              Icon={Shirt}
-              pick={(f) => pick(part, f)}
-            />
+            <div key={part} className="lv-slot">
+              <Photo
+                label={parts[part]}
+                file={garments[part]}
+                Icon={Shirt}
+                pick={(f) => pick(part, f)}
+              />
+              {garments[part] && (
+                <button
+                  className="lv-go"
+                  aria-label={"Bỏ ảnh " + parts[part]}
+                  onClick={() => setGarments({ ...garments, [part]: undefined })}
+                >
+                  <X size={14} />
+                  Bỏ ảnh
+                </button>
+              )}
+            </div>
           ))}
         </div>
         <label>
