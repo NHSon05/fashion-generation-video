@@ -4,7 +4,7 @@ PY ?= $(VENV)/bin/python
 PORT ?= 8000
 MODEL ?= 1.3B
 .DEFAULT_GOAL := help
-.PHONY: help setup install-api install-ui build test check run gpu preflight require-dist
+.PHONY: help setup install-api install-ui build test check run gpu preflight check-inputs require-dist
 
 help:
 	@echo 'make dev-api  API CPU cổng 8000 cho Next.js'
@@ -12,6 +12,7 @@ help:
 	@echo 'make setup    Cài Python và Node, build Studio'
 	@echo 'make check    Build, chạy test CPU, kiểm tra workflow'
 	@echo 'make run      Mở Studio tại 127.0.0.1 ở chế độ kiểm tra'
+	@echo 'make check-inputs VIDEO=… MASK=… PRODUCT=…  Kiểm tra clip trên Mac trước khi thuê'
 	@echo 'make gpu COMFY_ROOT=/workspace/ComfyUI MODEL=1.3B'
 
 install-api:
@@ -42,6 +43,10 @@ run: require-dist
 preflight:
 	@test -n "$(COMFY_ROOT)" || (echo 'Cần COMFY_ROOT trỏ đến thư mục ComfyUI trên máy GPU.' && exit 1)
 	"$(PY)" -m gpu.doctor --comfy-root "$(COMFY_ROOT)" --model "$(MODEL)"
+
+check-inputs:
+	@test -n "$(VIDEO)" -a -n "$(MASK)" -a -n "$(PRODUCT)" || (echo 'Cần VIDEO=, MASK= và PRODUCT= trỏ tới clip, mask và ảnh trang phục.' && exit 1)
+	"$(PY)" -m gpu.doctor --video "$(VIDEO)" --mask "$(MASK)" --product "$(PRODUCT)" --frames "$(or $(FRAMES),9)"
 
 gpu: require-dist preflight
 	STUDIO_MODEL="$(MODEL)" COMFY_ROOT="$(COMFY_ROOT)" "$(PY)" -m uvicorn gpu.app:app --host 127.0.0.1 --port "$(PORT)" --workers 1

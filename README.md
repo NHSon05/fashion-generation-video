@@ -98,6 +98,16 @@ Bản này hỗ trợ 9, 17 hoặc 49 frame ở 16 fps, tương ứng 0,5625, 1,
 
 ## 3. Lần thuê GPU đầu tiên
 
+### Checklist trước phiên Colab T4
+
+Làm hết trên Mac trước khi mở runtime GPU, vì thời gian GPU tính từ lúc kết nối.
+
+1. **Máy và UI.** `make check` và `make test-ui` sạch.
+2. **Đầu vào.** Clip có quyền sử dụng, mask MP4 cùng kích thước và ảnh trang phục. Chạy `make check-inputs VIDEO=clip.mp4 MASK=mask.mp4 PRODUCT=dress.png FRAMES=9`, rồi lặp lại với `FRAMES=17`. Dòng `Đầu vào · …` phải đạt cho cả hai.
+3. **Model.** Chỉ dùng `MODEL=1.3B` trên T4. `make preflight` từ chối 14B khi trọng số lớn hơn VRAM, trước khi băm SHA-256.
+4. **Trần chi phí phiên.** Mặc định tối đa 90 phút GPU cho mỗi phiên và chỉ 1 lượt render 9 frame. Ghi số compute unit (nếu dùng Colab Pro) lúc bắt đầu và kết thúc. Khi chạm trần, OOM hoặc lỗi lặp lại, dừng phiên, lưu log và chọn Runtime → Disconnect and delete runtime. Đóng tab không dừng runtime.
+5. **Trên GPU.** `make preflight COMFY_ROOT=… MODEL=1.3B` phải in đủ ba dòng `Máy`, `Engine`, `Trọng số`. Preflight chỉ gọi GET, không gửi job.
+
 Chỉ cân nhắc thuê sau khi thử trên Mac và đánh giá giới hạn của T4. Ví dụ thuê 1 máy Linux NVIDIA, driver tương thích PyTorch CUDA, SSH hỗ trợ chuyển tiếp cổng, FFmpeg, Python 3.12, Git, curl. Khi T4 không đáp ứng yêu cầu bộ nhớ và cần thử lại 1.3B, có thể chọn GPU 24 GB. Mốc 48–80 GB cho 14B là đề xuất thử, chưa đo. Cân nhắc 80 GB nếu cần giảm offload. Dự trù ổ trống 60 GB cho bản nhỏ và 100 GB nếu lưu cả hai bộ. Không đặt cổng 8000 hay 8188 ở chế độ public. Ví dụ dưới giả định giải nén gói tại /workspace/fashion-video-ai trên máy thuê. Khi sao chép repo tự phát triển, loại trừ .local, .env, .venv, node_modules và dữ liệu cá nhân.
 
 **Terminal GPU thứ nhất.** Dùng môi trường độc lập cho ComfyUI. Chọn bản PyTorch CUDA phù hợp image của nhà cung cấp theo https://pytorch.org/get-started/locally/ và kiểm tra CUDA trước khi nạp trọng số. Nếu image đã có torch CUDA, có thể tạo venv riêng với --system-site-packages. Mốc commit tham khảo được chọn khi tra cứu mã nguồn, chưa chạy thực trên GPU.
