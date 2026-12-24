@@ -33,7 +33,9 @@ app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan
 ORIGIN = os.getenv("STUDIO_ORIGIN")
 app.add_middleware(
     TrustedHostMiddleware,
-    allowed_hosts=["127.0.0.1", "localhost", "testserver"] + ([urlparse(ORIGIN).hostname] if ORIGIN else []),
+    # STUDIO_HOSTS: the Host a reverse proxy really sends, e.g. Colab's "*.codatalab-user-runtimes.internal".
+    allowed_hosts=["127.0.0.1", "localhost", "testserver"] + ([urlparse(ORIGIN).hostname] if ORIGIN else [])
+    + [h.strip() for h in os.getenv("STUDIO_HOSTS", "").split(",") if h.strip()],
 )
 ROOT = Path(os.getenv("STUDIO_DATA", ".local/jobs")).resolve()
 ROOT.mkdir(parents=True, exist_ok=True)
@@ -273,7 +275,7 @@ def produce(key, job):
         t.mkdir(exist_ok=True)
         report("preparing")
         if job["kind"] == "look":
-            for name in ("person", "garment"):
+            for name in job["images"]:
                 media.still(d / name)
                 (d / name).rename(t / name)
         else:
@@ -283,14 +285,14 @@ def produce(key, job):
             report("submitting")
         if job["kind"] == "look":
             if ai:
-                fashion.look(t, fashion.Look(**job["look"]), report)
+                fashion.look(t, fashion.Look(**job["look"]), job["images"], report)
             else:
                 media.trans("-i", t / "person", "-frames:v", 1, t / "look.png")
             media.still(t / "look.png")
             (t / "look.png").replace(d / "look.png")
         else:
             cfg = fashion.Clip(**job["clip"])
-            w, h, f, _ = fashion.PROFILES[cfg.profile]
+            w, h, f, _ = fashion.shape(cfg)
             if ai:
                 fashion.clip(t, cfg, report)
             else:
@@ -302,6 +304,11 @@ def produce(key, job):
                 )
             if media.mp4(t / "draft.mp4", f) != (w, h):
                 raise ValueError("Video sai kích thước.")
+            if cfg.fps != 16:
+                media.trans("-i", t / "draft.mp4", "-vf", f"minterpolate=fps={cfg.fps}:mi_mode=mci",
+                            "-c:v", "libx264", "-crf", "17", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+                            t / "smooth.mp4")
+                (t / "smooth.mp4").replace(t / "draft.mp4")
             (t / "draft.mp4").replace(d / "result.mp4")
         report("done", ai=ai)
     except Exception as e:
@@ -325,6 +332,8 @@ def new_look(
     settings: Annotated[str, Form()],
     person: Annotated[UploadFile, File()],
     garment: Annotated[UploadFile, File()],
+    background: UploadFile | None = None,
+    refs: Annotated[list[UploadFile] | None, File()] = None,
     x_request_id: Annotated[str | None, Header()] = None,
 ):
     fashion_engine()
@@ -333,9 +342,17 @@ def new_look(
         claim = request_claim(x_request_id)
     except ValueError as exc:
         raise HTTPException(422, str(exc)[:260]) from None
+    refs = refs or []
+    if len(refs) > fashion.MAX_REFS:
+        raise HTTPException(422, f"Tối đa {fashion.MAX_REFS} ảnh tham chiếu thêm.")
     uploads = [("person", "person", person, 20), ("garment", "garment", garment, 20)]
+    if background:
+        uploads.append(("background", "background", background, 20))
+    uploads += [(f"ref{i}", f"ref{i}", f, 20) for i, f in enumerate(refs, 1)]
+    names = [name for _, name, *_ in uploads]
     with claims:
-        return enqueue(claim, cfg.model_dump_json(), uploads, dict(kind="look", look=cfg.model_dump()), produce)
+        return enqueue(claim, cfg.model_dump_json() + json.dumps(names), uploads,
+                       dict(kind="look", look=cfg.model_dump(), images=names), produce)
 
 
 @app.post("/api/looks/{key}/clips", status_code=202)
@@ -350,6 +367,8 @@ def new_clip(
         raise HTTPException(409, "Cần ảnh thử đồ đã tạo xong.")
     try:
         cfg = fashion.Clip.model_validate_json(settings)
+        if cfg.motion == fashion.MOTION and "background" in parent.get("images", []):
+            cfg.motion = cfg.motion.replace("Plain studio background. ", "").replace("fashion studio shot", "fashion shot")
         claim = request_claim(x_request_id)
     except ValueError as exc:
         raise HTTPException(422, str(exc)[:260]) from None

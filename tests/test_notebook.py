@@ -66,6 +66,7 @@ class FashionNotebookTest(unittest.TestCase):
         self.assertIn("runtime.unassign()", self.code[0])
         self.assertIn("proxyPort(8000)", self.all)
         self.assertIn("STUDIO_ORIGIN", self.all)
+        self.assertIn("STUDIO_HOSTS", self.all)  # proxy Host seen on a real A100 session
         self.assertIn('"--host", "127.0.0.1"', self.all)
         for public in ("ngrok", "cloudflared", "0.0.0.0", "localtunnel"):
             self.assertNotIn(public, self.all)

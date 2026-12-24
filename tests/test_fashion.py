@@ -1,6 +1,7 @@
 """Model photo + garment → look image → video, through the Studio API."""
 import hashlib
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -94,6 +95,31 @@ class FashionApiTest(unittest.TestCase):
         self.assertEqual(self.client.get(f"/api/jobs/{clip['id']}/video").status_code, 200)
         self.assertEqual(self.client.get(f"/api/jobs/{clip['id']}/image").status_code, 409)
 
+    def test_many_images_length_and_fps(self):
+        photo = (self.folder / "dress.png").read_bytes()
+        many = [("refs", (f"{i}.png", photo)) for i in range(4)]
+        base = list(self.files().items()) + [("background", ("bg.png", photo))]
+
+        def send(refs):
+            return self.client.post("/api/looks", data={"settings": json.dumps({"scene": "Đứng trên bãi biển"})},
+                                    files=base + refs)
+
+        self.assertEqual(send(many).status_code, 422)
+        look = self.wait(send(many[:2]).json()["id"])
+        self.assertEqual(look["status"], "done", look.get("error"))
+        self.assertEqual(look["images"], ["person", "garment", "background", "ref1", "ref2"])
+        r = self.client.post(f"/api/looks/{look['id']}/clips",
+                             data={"settings": json.dumps({"seconds": 2, "fps": 24})})
+        clip = self.wait(r.json()["id"])
+        self.assertEqual(clip["status"], "done", clip.get("error"))
+        self.assertNotIn("studio", clip["clip"]["motion"])
+        _, _, stream, fmt = media.probe(self.root / clip["id"] / "result.mp4")
+        self.assertEqual(stream["avg_frame_rate"], "24/1")
+        self.assertAlmostEqual(float(fmt["duration"]), 33 / 16, delta=0.15)
+        for bad in ({"seconds": 9}, {"fps": 60}):
+            r = self.client.post(f"/api/looks/{look['id']}/clips", data={"settings": json.dumps(bad)})
+            self.assertEqual(r.status_code, 422)
+
     def test_bad_settings_and_inputs(self):
         self.assertEqual(self.look({"steps": 25}).status_code, 422)
         self.assertEqual(self.look({"edit": ""}).status_code, 422)
@@ -130,7 +156,7 @@ class FashionApiTest(unittest.TestCase):
         self.assertEqual(enqueue.call_count, 1)
 
     def test_engine_runs_workers_and_maps_oom(self):
-        def fake_look(t, cfg, report):
+        def fake_look(t, cfg, images, report):
             report("rendering", log="Qwen 3/20")
             (t / "look.png").write_bytes((self.folder / "dress.png").read_bytes())
 
@@ -151,7 +177,7 @@ class FashionApiTest(unittest.TestCase):
         """Real fashion.look/clip and worker(), with tiny scripts in place of Qwen and Wan."""
         models = self.root / "models"
         (models / "wan").mkdir(parents=True)
-        qwen = "import shutil\nshutil.copy(GARMENT, OUT)\nprint('Qwen', N, SEED, MODEL)\n"
+        qwen = "import shutil\nshutil.copy(IMAGES[1], OUT)\nprint('Qwen', N, SEED, MODEL)\n"
         wan = (
             "import subprocess, pathlib\n"
             "assert pathlib.Path.cwd().name == 'wan' and pathlib.Path(CACHE).parent.is_dir()\n"
@@ -225,8 +251,30 @@ class FashionApiTest(unittest.TestCase):
         self.assertEqual(r.status_code, 202, r.text)
         self.wait(r.json()["id"])
 
+    def test_proxy_host_opt_in(self):
+        # Colab's proxy sends the VM's internal name as Host, not the colab.dev name the browser shows.
+        code = (
+            "from fastapi.testclient import TestClient\n"
+            "from gpu.app import app\n"
+            "for h in ['gpu-a100-s-x.us-east1-b.c.codatalab-user-runtimes.internal:8007', 'evil.example']:\n"
+            "    print(TestClient(app, base_url='http://' + h).get('/api/info').status_code)\n"
+        )
+        env = dict(os.environ, STUDIO_HOSTS="*.codatalab-user-runtimes.internal", STUDIO_DATA=str(self.root))
+        out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True)
+        self.assertEqual(out.stdout.split()[-2:], ["200", "400"], out.stderr)
+
 
 class FashionEngineTest(unittest.TestCase):
+    def test_instruction_numbers_each_image(self):
+        two = ["person", "garment"]
+        self.assertEqual(fashion.instruction(fashion.Look(), two), fashion.EDIT)
+        text = fashion.instruction(fashion.Look(scene="Nắng chiều"), two + ["background", "ref1", "ref2"])
+        self.assertIn("setting from image 3", text)
+        self.assertIn("items from image 4 and image 5", text)
+        self.assertTrue(text.endswith("Nắng chiều"))
+        self.assertIn("items from image 3 ", fashion.instruction(fashion.Look(), two + ["ref1"]))
+        self.assertEqual(fashion.instruction(fashion.Look(edit="X"), two + ["ref1"]), "X")
+
     def test_manifest_is_pinned(self):
         for name, items in fashion.MANIFEST.items():
             for i in items:
