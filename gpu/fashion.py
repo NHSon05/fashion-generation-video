@@ -14,6 +14,7 @@ import subprocess
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Literal
 
@@ -108,6 +109,9 @@ def interpreter():
     return os.getenv("FASHION_PYTHON", "python3")
 
 
+FETCH_THREADS = 6
+
+
 def fetch(folder, items, reserve, client=None):
     """Download pinned files with resume, then check size and SHA-256 before use."""
     folder.mkdir(parents=True, exist_ok=True)
@@ -145,42 +149,51 @@ def fetch(folder, items, reserve, client=None):
         raise RuntimeError(f"Thiếu đĩa: cần {need / 1e9:.1f} GB cho model.")
     own = client is None
     client = client or httpx.Client(follow_redirects=True, timeout=httpx.Timeout(150, connect=20))
-    try:
-        for i in todo:
-            target = folder / i["path"]
-            target.parent.mkdir(parents=True, exist_ok=True)
-            tmp = target.with_name(target.name + ".partial")
-            url = f"https://huggingface.co/{i['repo']}/resolve/{i['rev']}/{i['path']}"
-            for attempt in range(4):
-                try:
-                    pos = tmp.stat().st_size if tmp.exists() else 0
-                    if pos >= i["size"]:
-                        tmp.unlink()
-                        pos = 0
-                    headers = {"Range": f"bytes={pos}-"} if pos else {}
-                    with client.stream("GET", url, headers=headers) as r:
-                        r.raise_for_status()
-                        resumed = r.status_code == 206
-                        if resumed and not r.headers.get("content-range", "").startswith(f"bytes {pos}-"):
-                            tmp.unlink(missing_ok=True)
-                            raise OSError("Range không khớp")
-                        with tmp.open("ab" if resumed else "wb") as f:
-                            for chunk in r.iter_bytes(4 * 1024**2):
-                                f.write(chunk)
-                    if not valid(tmp, i):
-                        tmp.unlink()
-                        raise OSError("Kích thước hoặc SHA-256 không khớp")
-                    tmp.replace(target)
-                    if i["sha256"]:
+    lock = threading.Lock()
+
+    def one(i):
+        target = folder / i["path"]
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = target.with_name(target.name + ".partial")
+        url = f"https://huggingface.co/{i['repo']}/resolve/{i['rev']}/{i['path']}"
+        for attempt in range(4):
+            try:
+                pos = tmp.stat().st_size if tmp.exists() else 0
+                if pos >= i["size"]:
+                    tmp.unlink()
+                    pos = 0
+                headers = {"Range": f"bytes={pos}-"} if pos else {}
+                with client.stream("GET", url, headers=headers) as r:
+                    r.raise_for_status()
+                    resumed = r.status_code == 206
+                    if resumed and not r.headers.get("content-range", "").startswith(f"bytes {pos}-"):
+                        tmp.unlink(missing_ok=True)
+                        raise OSError("Range không khớp")
+                    with tmp.open("ab" if resumed else "wb") as f:
+                        for chunk in r.iter_bytes(4 * 1024**2):
+                            f.write(chunk)
+                if not valid(tmp, i):
+                    tmp.unlink()
+                    raise OSError("Kích thước hoặc SHA-256 không khớp")
+                tmp.replace(target)
+                if i["sha256"]:
+                    with lock:
                         hashed[i["sha256"]] = mark(target, i)
                         ledger.write_text(json.dumps(hashed))
-                    print("OK ·", i["path"], flush=True)
-                    break
-                except (OSError, httpx.HTTPError) as exc:
-                    print("Tải lỗi", i["path"], type(exc).__name__, attempt + 1, flush=True)
-                    if attempt == 3:
-                        raise RuntimeError("Không tải được " + i["path"] + ". Chạy lại để tiếp tục.") from None
-                    time.sleep(2**attempt if own else 0)
+                print("OK ·", i["path"], flush=True)
+                return
+            except (OSError, httpx.HTTPError) as exc:
+                print("Tải lỗi", i["path"], type(exc).__name__, attempt + 1, flush=True)
+                if attempt == 3:
+                    raise RuntimeError("Không tải được " + i["path"] + ". Chạy lại để tiếp tục.") from None
+                time.sleep(2**attempt if own else 0)
+
+    try:
+        # One connection to Hugging Face gave ~107 MB/s on Colab; several files at once fill the link.
+        # Biggest first, so one large shard does not finish alone at the end. A failure still lets the
+        # others finish, and every .partial resumes on the next run.
+        with ThreadPoolExecutor(FETCH_THREADS) as pool:
+            list(pool.map(one, sorted(todo, key=lambda i: -i["size"])))
     finally:
         if own:
             client.close()

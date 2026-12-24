@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import uuid
@@ -336,6 +337,23 @@ class FashionEngineTest(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 fashion.fetch(d, [bad], reserve=0, client=c)
             self.assertFalse((d / "w/other.bin").exists())
+
+    def test_fetch_downloads_files_at_once(self):
+        blobs = {f"w/{n}.bin": str(n).encode() * (2000 + n) for n in range(2)}
+        items = [dict(repo="r/m", rev="a" * 40, path=k, size=len(v), sha256=hashlib.sha256(v).hexdigest())
+                 for k, v in blobs.items()]
+        both = threading.Barrier(2, timeout=5)  # breaks unless two requests are open together
+
+        def serve(req):
+            both.wait()
+            return httpx.Response(200, content=blobs[req.url.path.split("/resolve/" + "a" * 40 + "/")[1]])
+
+        with tempfile.TemporaryDirectory() as tmp, httpx.Client(transport=httpx.MockTransport(serve)) as c, \
+                patch.object(fashion, "FETCH_THREADS", 2):
+            d = Path(tmp)
+            fashion.fetch(d, items, reserve=0, client=c)
+            self.assertEqual({k: (d / k).read_bytes() for k in blobs}, blobs)
+            self.assertEqual(len(json.loads((d / ".sha256-ok.json").read_text())), 2)
 
     def test_worker_time_limit_frees_the_slot(self):
         with tempfile.TemporaryDirectory() as tmp:
