@@ -1344,6 +1344,12 @@ label.placeholder:hover {
   grid-template-columns: 1fr 1fr;
   gap: 10px;
 }
+.lv-slot {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+}
 .lv .lv-photo {
   align-items: center;
   justify-content: center;
@@ -1363,7 +1369,8 @@ label.placeholder:hover {
   border-radius: 8px;
   background: #0e0f11;
 }
-.lv-photo img {
+.lv-photo img,
+.lv-photo video {
   height: 85%;
 }
 .lv-go {

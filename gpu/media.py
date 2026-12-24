@@ -66,6 +66,26 @@ def still(path):
     return w, h
 
 
+def person_clip(src, dest, seconds, fps, size_for):
+    """First seconds of an MP4/MOV, cropped to the model's frame size. Returns width, height, frame count.
+    Sound is decoded here too, so a file with broken sound fails before the GPU run, not after it."""
+    w, h, _, fmt = probe(src)
+    if "mp4" not in fmt["format_name"]:
+        raise ValueError("Video cần là MP4 hoặc MOV.")
+    w, h = size_for(w, h)
+    trans("-t", seconds, "-i", src, "-map", "0:v:0", "-map", "0:a:0?", "-map_metadata", "-1", "-vf",
+          f"fps={fps},scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},setsar=1",
+          "-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart", dest)
+    n = frames(dest)
+    if n < fps:
+        raise ValueError("Video cần dài ít nhất 1 giây.")
+    return w, h, n
+
+
+def frames(path):
+    return int(probe(path)[2].get("nb_frames", 0))
+
+
 def mp4(path, n):
     w, h, v, fmt = probe(path)
     if (

@@ -65,7 +65,15 @@ make run
 
 Mở [Studio trên máy này](http://127.0.0.1:8000). Lệnh `make run` luôn tắt tích hợp ComfyUI cho phiên đó. Chọn clip có người đứng giữa, ảnh sản phẩm và vùng sửa rồi bấm **Kiểm tra workflow**. Kết quả CPU là clip nguồn đã chuẩn hóa. Chỉ chế độ GPU mới thay được trang phục.
 
-## Thay đồ
+## Thay đồ trên video (WearAct)
+
+Tab **Thay đồ**: tải video người mẫu (MP4 hoặc MOV) và ảnh áo, quần hoặc cả bộ, bấm **Thay đồ**. Kết quả là chính video đó với trang phục mới, giữ âm thanh gốc. Không cần mask. Lấy 3, 5, 10 hoặc 15 giây đầu, 24 fps, khung hình cắt về cỡ 480p gần nhất. Mô tả trang phục bằng tiếng Anh là tùy chọn, dạng prompt mà WearAct đã được thử.
+
+- **Giấy phép:** [WearAct-480p](https://github.com/TaobaoTmall-AlgorithmProducts/wearact) là CC BY-NC-ND 4.0, **không dùng cho mục đích thương mại**. Repo này không chứa mã của họ: máy GPU tự tải ở commit ghim và chạy nguyên bản.
+- **Chạy thật:** cần engine A100 ở [notebook Colab](notebooks/fashion-colab-a100.ipynb). Đặt `MODE = "swap"` ở ô 1 để chỉ tải 24,2 GB. Trên Mac, tab này chỉ mô phỏng: trả lại video gốc đã cắt (`ai=false`).
+- **Chưa kiểm chứng:** thời gian, VRAM và chất lượng trên A100. Benchmark của WearAct chỉ thử 1 ảnh trang phục mỗi lần, nên áo + quần cùng lúc có thể kém ổn định hơn.
+
+## Tab VACE
 
 - Kéo thả ảnh PNG, JPG, WebP hoặc MP4 vào ô đầu tiên, hay dán URL HTTPS rồi nhấn Enter. Trình duyệt chỉ lấy tệp từ nguồn hỗ trợ CORS. Tối đa 15 MiB mỗi ảnh và 100 MiB mỗi MP4.
 - Add Item lưu tối đa tám ảnh trong phiên. Chọn một ảnh trước khi chạy. Prompt Enhancer áp dụng mẫu văn bản cục bộ, không gọi dịch vụ ngoài. Nếu bỏ trống, hệ thống sử dụng mô tả mặc định yêu cầu giữ người và nền.
@@ -75,7 +83,7 @@ Mở [Studio trên máy này](http://127.0.0.1:8000). Lệnh `make run` luôn t�
 
 ## Trình dựng kiểu ComfyUI
 
-Màn hình mặc định là Thay đồ. Tab Workflow giữ lại trình dựng node. Mở tab Kế hoạch để xem sprint, kiến trúc, điều kiện thuê GPU và cách áp dụng TDD. Chọn Thay đồ để chỉnh mask và xem dữ liệu. Nhấp đúp lên nền hoặc bấm Node để tìm trong thư viện. Chọn một node có sẵn để phóng tới nó. F để vừa màn hình, Ctrl / Cmd + Z hoàn tác thay đổi node và dây, Ctrl / Cmd + S lưu tệp JSON. Tệp Studio v1 không phải định dạng ComfyUI JSON. API biên dịch đồ thị hợp lệ thành các node xử lý trước khi gửi ComfyUI.
+Trang `/` mở Workflow, là trình dựng node. Mở tab Kế hoạch để xem sprint, kiến trúc, điều kiện thuê GPU và cách áp dụng TDD. Chọn VACE để chỉnh mask và xem dữ liệu. Nhấp đúp lên nền hoặc bấm Node để tìm trong thư viện. Chọn một node có sẵn để phóng tới nó. F để vừa màn hình, Ctrl / Cmd + Z hoàn tác thay đổi node và dây, Ctrl / Cmd + S lưu tệp JSON. Tệp Studio v1 không phải định dạng ComfyUI JSON. API biên dịch đồ thị hợp lệ thành các node xử lý trước khi gửi ComfyUI.
 
 ## 1. Phát triển và kiểm thử
 
@@ -153,7 +161,7 @@ Mở http://127.0.0.1:8001 trên Mac. Kiểm tra nhãn ComfyUI · GPU. Nhãn nà
 
 Luồng ảnh người mẫu + trang phục → ảnh thử đồ (Qwen-Image-Edit-2511 BF16) → video (Wan2.2 I2V A14B), lấy từ notebook `Fashion-TryOn-Colab-A100`. Mở [notebooks/fashion-colab-a100.ipynb](notebooks/fashion-colab-a100.ipynb) trên Colab với runtime A100 rồi chạy ô 1 → 5. Ô 5 in link Studio qua proxy của Colab: chỉ tài khoản Google đang mở notebook vào được, API vẫn chỉ nghe ở 127.0.0.1. Vào tab **Ảnh → Video**: tải hai ảnh, tạo ảnh thử đồ, duyệt rồi tạo video. Đổi ảnh, prompt thay đồ, seed hoặc số bước sẽ bỏ ảnh đã duyệt.
 
-Phiên mới tải khoảng 88,9 GB model (Qwen 57,7 GB và Wan 31,2 GB), cần khoảng 100 GB đĩa. Trần mặc định 90 phút ở ô 1. Trên Mac, tab này chạy bản mô phỏng CPU (`ai=false`) để kiểm tra luồng.
+Phiên mới với `MODE = "look"` tải khoảng 88,9 GB model (Qwen 57,7 GB và Wan 31,2 GB), cần khoảng 100 GB đĩa. `MODE = "all"` thêm WearAct, tổng 113,1 GB và cần khoảng 125 GB đĩa. Trần mặc định 90 phút ở ô 1. Trên Mac, tab này chạy bản mô phỏng CPU (`ai=false`) để kiểm tra luồng.
 
 ## 4. Vận hành và giới hạn
 

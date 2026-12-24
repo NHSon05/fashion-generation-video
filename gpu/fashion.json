@@ -338,5 +338,72 @@
    "size": 9651728896,
    "sha256": "e2f98d834af009d035c6b0918268f2eba0aa8a63025ce942277e2384d40b0866"
   }
+ ],
+ "wearact_base": [
+  {
+   "repo": "Wan-AI/Wan2.2-TI2V-5B",
+   "rev": "921dbaf3f1674a56f47e83fb80a34bac8a8f203e",
+   "path": "Wan2.2_VAE.pth",
+   "size": 2818839170,
+   "sha256": "20eb789667fa5e60e7516bf509512f6cb61f01b0aa0695eadaea930c13892b36"
+  },
+  {
+   "repo": "Wan-AI/Wan2.2-TI2V-5B",
+   "rev": "921dbaf3f1674a56f47e83fb80a34bac8a8f203e",
+   "path": "config.json",
+   "size": 251,
+   "sha256": null
+  },
+  {
+   "repo": "Wan-AI/Wan2.2-TI2V-5B",
+   "rev": "921dbaf3f1674a56f47e83fb80a34bac8a8f203e",
+   "path": "google/umt5-xxl/special_tokens_map.json",
+   "size": 6623,
+   "sha256": null
+  },
+  {
+   "repo": "Wan-AI/Wan2.2-TI2V-5B",
+   "rev": "921dbaf3f1674a56f47e83fb80a34bac8a8f203e",
+   "path": "google/umt5-xxl/spiece.model",
+   "size": 4548313,
+   "sha256": "e3909a67b780650b35cf529ac782ad2b6b26e6d1f849d3fbb6a872905f452458"
+  },
+  {
+   "repo": "Wan-AI/Wan2.2-TI2V-5B",
+   "rev": "921dbaf3f1674a56f47e83fb80a34bac8a8f203e",
+   "path": "google/umt5-xxl/tokenizer.json",
+   "size": 16837417,
+   "sha256": "6e197b4d3dbd71da14b4eb255f4fa91c9c1f2068b20a2de2472967ca3d22602b"
+  },
+  {
+   "repo": "Wan-AI/Wan2.2-TI2V-5B",
+   "rev": "921dbaf3f1674a56f47e83fb80a34bac8a8f203e",
+   "path": "google/umt5-xxl/tokenizer_config.json",
+   "size": 61728,
+   "sha256": null
+  },
+  {
+   "repo": "Wan-AI/Wan2.2-TI2V-5B",
+   "rev": "921dbaf3f1674a56f47e83fb80a34bac8a8f203e",
+   "path": "models_t5_umt5-xxl-enc-bf16.pth",
+   "size": 11361920418,
+   "sha256": "7cace0da2b446bbbbc57d031ab6cf163a3d59b366da94e5afe36745b746fd81d"
+  }
+ ],
+ "wearact": [
+  {
+   "repo": "TaobaoTmall-AlgorithmProducts/WearAct-480p",
+   "rev": "d2548274eb0c05e4fd96fc7572f617a56b3de994",
+   "path": "config.json",
+   "size": 333,
+   "sha256": null
+  },
+  {
+   "repo": "TaobaoTmall-AlgorithmProducts/WearAct-480p",
+   "rev": "d2548274eb0c05e4fd96fc7572f617a56b3de994",
+   "path": "model.safetensors",
+   "size": 9999664896,
+   "sha256": "a6b70792b44a83b48ee7de91f9b7d9a691422ee9937ef38ac93e391b2a2224a0"
+  }
  ]
 }

@@ -2,6 +2,7 @@ import json
 import re
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 BOOK = ROOT / "notebooks/vace-colab-t4.ipynb"
@@ -70,6 +71,32 @@ class FashionNotebookTest(unittest.TestCase):
         self.assertIn('"--host", "127.0.0.1"', self.all)
         for public in ("ngrok", "cloudflared", "0.0.0.0", "localtunnel"):
             self.assertNotIn(public, self.all)
+
+    def test_cell_5_restarts_api_only_when_code_changed(self):
+        src = self.code[4]
+        block = src[src.index("head = "):src.index("for _ in range(120)")]
+        started = []
+
+        class Api:
+            code = None
+
+            def __init__(self, *a, **k):
+                started.append(self)
+
+            def poll(self):
+                return self.code
+
+            def terminate(self):
+                self.code = 0
+
+            wait = poll
+
+        git = SimpleNamespace(Popen=Api, STDOUT=None, check_output=lambda *a, **k: "new\n")
+        env = dict(subprocess=git, APP="", PY="", DATA="", ENGINE_ENV={}, origin="", open=lambda *a: None)
+        old = env["api"] = Api()  # running since before this check existed
+        exec(block, env)
+        exec(block, env)  # same code: a running job is left alone
+        self.assertEqual((len(started), old.code, env["api"].code), (2, 0, None))
 
     def test_uses_repo_engine(self):
         self.assertIn('"gpu.fashion", "fetch"', self.all)
