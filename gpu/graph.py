@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 PORTS = {
     "video": {},
     "product": {},
+    "background": {},
     "zone": {},
     "matte": {},
     "text": {},
@@ -17,9 +18,11 @@ PORTS = {
         "product": ["product"],
         "mask": ["zone", "matte"],
         "prompt": ["text"],
+        "background": ["background"],
     },
     "export": {"video": ["tryon", "clip", "video"]},
 }
+OPTIONAL = {"prompt", "background"}
 MODELS = {
     "1.3B": "wan2.1_vace_1.3B_fp16.safetensors",
     "14B": "wan2.1_vace_14B_fp16.safetensors",
@@ -72,7 +75,7 @@ class Graph(BaseModel):
             for p in PORTS[kind]:
                 src = links.get((kind, p))
                 if not src:
-                    if p == "prompt":
+                    if p in OPTIONAL:
                         continue
                     raise ValueError(f"Thiếu kết nối {kind}.{p}")
                 walk(src)

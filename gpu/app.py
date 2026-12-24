@@ -90,7 +90,7 @@ def run(key, g, job, resume=False):
             size = tuple(job["size"])
         else:
             t.mkdir(exist_ok=True)
-            for name in ["src", "ref", "matte"]:
+            for name in ["src", "ref", "matte", "bg"]:
                 if (d / name).exists():
                     (d / name).rename(t / name)
             report("preparing")
@@ -174,6 +174,7 @@ def submit(
     video: Annotated[UploadFile, File()],
     product: UploadFile | None = None,
     matte: UploadFile | None = None,
+    background: UploadFile | None = None,
     x_request_id: Annotated[str | None, Header()] = None,
 ):
     try:
@@ -185,12 +186,12 @@ def submit(
     if ENGINE == "comfy" and "tryon" in g.nodes and checked and g.settings.model != checked:
         raise HTTPException(422, f"Máy này đã kiểm tra VACE {checked}. Chọn {checked} hoặc khởi động lại với MODEL phù hợp.")
     with claims:
-        return start(g, video, product, matte, claim)
+        return start(g, video, product, matte, background, claim)
 
 
-def start(g, video, product, matte, claim):
+def start(g, video, product, matte, background, claim):
     # A retry with the same request id returns the job it already created.
-    fp = claim and fingerprint(g, [video, product, matte])
+    fp = claim and fingerprint(g, [video, product, matte, background])
     if claim and claim.is_file():
         known = json.loads(claim.read_text())
         if known["fingerprint"] != fp:
@@ -213,6 +214,7 @@ def start(g, video, product, matte, claim):
             ("video", "src", video, 100),
             ("product", "ref", product, 15),
             ("matte", "matte", matte, 100),
+            ("background", "bg", background, 15),
         ]:
             if kind not in g.nodes:
                 continue

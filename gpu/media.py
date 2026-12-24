@@ -116,15 +116,29 @@ def prepare(d, g):
     _, _, gar, _ = probe(d / "ref")
     if gar["codec_name"] not in ("png", "mjpeg", "webp"):
         raise ValueError("Ảnh cần là PNG, JPG hoặc WebP.")
-    trans(
-        "-i",
-        d / "ref",
-        "-frames:v",
-        1,
-        "-vf",
-        fit.replace("black", "white"),
-        d / "garment.png",
-    )
+    if "background" in g.nodes:
+        _, _, bg, _ = probe(d / "bg")
+        if bg["codec_name"] not in ("png", "mjpeg", "webp"):
+            raise ValueError("Ảnh nền cần là PNG, JPG hoặc WebP.")
+        # VACE reads one reference image, so garment and background share it along the long side.
+        a, b = (W // 2, H) if W >= H else (W, H // 2)
+        trans(
+            "-i", d / "ref", "-i", d / "bg", "-frames:v", 1, "-filter_complex",
+            f"[0:v]scale={a}:{b}:force_original_aspect_ratio=decrease,pad={a}:{b}:(ow-iw)/2:(oh-ih)/2:white,setsar=1[g];"
+            f"[1:v]scale={a}:{b}:force_original_aspect_ratio=increase,crop={a}:{b},setsar=1[n];"
+            f"[g][n]{'hstack' if W >= H else 'vstack'},scale={W}:{H}",
+            d / "garment.png",
+        )
+    else:
+        trans(
+            "-i",
+            d / "ref",
+            "-frames:v",
+            1,
+            "-vf",
+            fit.replace("black", "white"),
+            d / "garment.png",
+        )
     if "zone" in g.nodes:
         x, y, r, b = s.roi
         filt = f"drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill,drawbox=x=iw*{x / 100}:y=ih*{y / 100}:w=iw*{(r - x) / 100}:h=ih*{(b - y) / 100}:color=white:t=fill,{fit}"

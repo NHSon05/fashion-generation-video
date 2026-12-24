@@ -51,7 +51,7 @@ Bố cục, prompt, cấu hình và mã tác vụ gần nhất có thể còn tr
 | Yêu cầu | Phản hồi và cách xử lý |
 | --- | --- |
 | `GET /api/info` | Trả `engine` và tình trạng tìm thấy ffmpeg, ffprobe. Nhãn comfy chỉ cho biết cấu hình |
-| `POST /api/jobs` | Header `X-Studio: 1`, multipart gồm `graph` dạng chuỗi JSON, `video`, `product` nếu thay đồ, `matte` nếu dùng mask video. Header `X-Request-Id` (UUID, tùy chọn): gửi lại cùng mã và cùng nội dung trả lại job cũ, khác nội dung trả 409. 202 trả `id` |
+| `POST /api/jobs` | Header `X-Studio: 1`, multipart gồm `graph` dạng chuỗi JSON, `video`, `product` nếu thay đồ, `matte` nếu dùng mask video, `background` nếu nối node Ảnh nền (ghép cạnh ảnh trang phục thành một ảnh tham chiếu vì VACE chỉ đọc một ảnh; chỉ có tác dụng trong vùng mask, prompt mô tả vai trò của ảnh). Header `X-Request-Id` (UUID, tùy chọn): gửi lại cùng mã và cùng nội dung trả lại job cũ, khác nội dung trả 409. 202 trả `id` |
 | `GET /api/jobs/{id}` | Giao diện đọc trạng thái khoảng 1,8 giây/lần. 404 nếu không có bản ghi |
 | `GET /api/jobs/{id}/video` | 200 trả MP4 khi hoàn tất, 409 khi chưa có kết quả |
 

@@ -146,6 +146,7 @@ class StudioTest(unittest.TestCase):
             ["video", "tryon", "video"],
             ["export", "video", "video"],
             ["product", "tryon", "mask"],
+            ["product", "tryon", "background"],
         ]:
             g = fixture()
             g["edges"].append(extra)
@@ -162,6 +163,49 @@ class StudioTest(unittest.TestCase):
         self.assertEqual(nodes["13"]["inputs"]["control_masks"], ["6", 0])
         self.assertEqual(nodes["15"]["inputs"]["trim_amount"], ["13", 3])
         self.assertEqual(nodes["18"]["class_type"], "SaveVideo")
+
+    def test_background_joins_reference(self):
+        g = fixture()
+        g["nodes"].insert(2, "background")
+        g["edges"].append(["background", "tryon", "background"])
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            shutil.copy(self.folder / "test.mp4", d / "src")
+            shutil.copy(self.folder / "dress.png", d / "ref")
+            subprocess.run(
+                ["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=blue:s=200x120",
+                 "-frames:v", "1", str(d / "bg.png")],
+                check=True,
+            )
+            (d / "bg.png").rename(d / "bg")
+            w, h = media.prepare(d, Graph(**g).validate_links())
+
+            def pixel(x, y):
+                return subprocess.run(
+                    ["ffmpeg", "-loglevel", "error", "-i", str(d / "garment.png"), "-vf",
+                     f"crop=1:1:{x}:{y}", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"],
+                    check=True, capture_output=True,
+                ).stdout
+
+            self.assertEqual(media.probe(d / "garment.png")[:2], (w, h))
+            # Landscape output: garment on the left half, background on the right.
+            r, g_, b = pixel(w // 4, h // 2)
+            self.assertGreater(r, b)
+            r, g_, b = pixel(3 * w // 4, h // 2)
+            self.assertGreater(b, 200)
+            self.assertLess(r, 60)
+
+    def test_background_file_required(self):
+        g = fixture()
+        g["nodes"].insert(2, "background")
+        g["edges"].append(["background", "tryon", "background"])
+        files = {
+            "video": ("test.mp4", (self.folder / "test.mp4").read_bytes()),
+            "product": ("garment.png", (self.folder / "dress.png").read_bytes()),
+        }
+        r = self.client.post("/api/jobs", data={"graph": json.dumps(g)}, files=files)
+        self.assertEqual(r.status_code, 422)
+        self.assertIn("background", r.json()["detail"])
 
     def test_short(self):
         g = fixture()

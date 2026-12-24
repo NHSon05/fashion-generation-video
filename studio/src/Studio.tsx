@@ -37,6 +37,7 @@ import {
   Map as MapIcon,
   LayoutGrid,
   Shirt,
+  Mountain,
   Film,
   Scan,
   TextCursorInput,
@@ -58,6 +59,7 @@ import { TryOn, sampleFromSheet } from "./TryOn";
 const kinds = [
   "video",
   "product",
+  "background",
   "zone",
   "matte",
   "text",
@@ -66,10 +68,12 @@ const kinds = [
   "export",
 ] as const;
 type Kind = (typeof kinds)[number];
-type Asset = "video" | "matte" | "product";
+type Asset = "video" | "matte" | "product" | "background";
+const assets: Asset[] = ["video", "product", "matte", "background"];
 const title: Record<Kind, string> = {
   video: "Video gốc",
   product: "Ảnh sản phẩm",
+  background: "Ảnh nền",
   zone: "Vùng cố định",
   matte: "Video mask",
   text: "Mô tả",
@@ -80,6 +84,7 @@ const title: Record<Kind, string> = {
 const icons = {
   video: Film,
   product: Shirt,
+  background: Mountain,
   zone: Scan,
   matte: Focus,
   text: TextCursorInput,
@@ -94,6 +99,7 @@ const sockets: Record<string, Record<string, Kind[]>> = {
     product: ["product"],
     mask: ["zone", "matte"],
     prompt: ["text"],
+    background: ["background"],
   },
   export: { video: ["video", "clip", "tryon"] },
 };
@@ -101,6 +107,7 @@ const pos: Record<Kind, number[]> = {
   video: [0, 0],
   clip: [310, 0],
   product: [310, 200],
+  background: [0, 680],
   matte: [0, 369],
   zone: [0, 369],
   text: [310, 520],
@@ -112,11 +119,13 @@ const colors: Record<string, string> = {
   product: "#f7adbc",
   mask: "#edbe76",
   prompt: "#bcb1ff",
+  background: "#7fd6e8",
   tryon: "#b6ed88",
   export: "#9ce8c5",
 };
 const outputs: Record<string, string> = {
   product: "product",
+  background: "background",
   zone: "mask",
   matte: "mask",
   text: "prompt",
@@ -320,6 +329,7 @@ type Tools = {
 const titles: Record<Kind, string> = {
   video: "Load Video",
   product: "Load Image",
+  background: "Load Background",
   matte: "Load Mask",
   zone: "Mask Region",
   clip: "Video Clip",
@@ -365,7 +375,8 @@ function Block({ id, data, selected }: NodeProps) {
     </label>
   );
   const [playing, play] = useState(false);
-  const upload = ["video", "matte", "product"].includes(id);
+  const upload = (assets as string[]).includes(id);
+  const still = id === "product" || id === "background";
   const out = id === "tryon" ? "video" : outputs[id] || "video";
   return (
     <div
@@ -403,11 +414,13 @@ function Block({ id, data, selected }: NodeProps) {
           />
           {p === "product"
             ? "reference_image"
-            : p === "mask"
-              ? "control_mask"
-              : p === "video" && id === "tryon"
-                ? "control_video"
-                : p}
+            : p === "background"
+              ? "background_image"
+              : p === "mask"
+                ? "control_mask"
+                : p === "video" && id === "tryon"
+                  ? "control_video"
+                  : p}
         </div>
       ))}
       {input.length === 0 && (
@@ -424,7 +437,7 @@ function Block({ id, data, selected }: NodeProps) {
                 hidden
                 aria-label={title[kind]}
                 accept={
-                  id === "product"
+                  still
                     ? "image/jpeg,image/png,image/webp"
                     : id === "video"
                       ? "image/jpeg,image/png,image/webp,video/mp4"
@@ -439,9 +452,9 @@ function Block({ id, data, selected }: NodeProps) {
             </label>
             <div className="media">
               {urls[asset] ? (
-                id === "product" || (id === "video" && Boolean(data.still)) ? (
+                still || (id === "video" && Boolean(data.still)) ? (
                   <img
-                    alt={id === "product" ? "Ảnh sản phẩm" : "Ảnh người mẫu"}
+                    alt={id === "video" ? "Ảnh người mẫu" : title[kind]}
                     src={urls[asset]}
                   />
                 ) : standalone &&
@@ -475,14 +488,16 @@ function Block({ id, data, selected }: NodeProps) {
               ) : (
                 <label className="placeholder">
                   <I size={30} />
-                  {id === "product" ? "Chọn ảnh trang phục" : "Chọn video MP4"}
+                  {id === "product"
+                    ? "Chọn ảnh trang phục"
+                    : id === "background"
+                      ? "Chọn ảnh nền"
+                      : "Chọn video MP4"}
                   <input
                     hidden
                     type="file"
                     accept={
-                      id === "product"
-                        ? "image/jpeg,image/png,image/webp"
-                        : "video/mp4"
+                      still ? "image/jpeg,image/png,image/webp" : "video/mp4"
                     }
                     onChange={(e) => {
                       const f = e.target.files?.[0];
@@ -767,7 +782,8 @@ export default function Studio() {
       useURL(files.video) || (!removed.video ? demo.video : undefined),
     product =
       useURL(files.product) || (!removed.product ? demo.product : undefined),
-    matte = useURL(files.matte) || (!removed.matte ? demo.matte : undefined);
+    matte = useURL(files.matte) || (!removed.matte ? demo.matte : undefined),
+    background = useURL(files.background);
   const graph = {
     version: 1,
     nodes: ids,
@@ -854,7 +870,7 @@ export default function Studio() {
   }
   async function run() {
     message("");
-    for (const id of ["video", "product", "matte"] as Asset[])
+    for (const id of assets)
       if (has(id) && !files[id]) {
         message("Hãy chọn " + title[id].toLowerCase() + ".");
         return;
@@ -954,7 +970,9 @@ export default function Studio() {
         const links = edges.filter(
           (e) => e.target === id && e.targetHandle === port,
         );
-        if (port === "prompt" && !links.length) continue;
+        // Prompt and background are optional ports.
+        if ((port === "prompt" || port === "background") && !links.length)
+          continue;
         if (links.length !== 1)
           return titles[id as Kind] + " cần một dây ở cổng " + port + ".";
         const err = visit(links[0].source);
@@ -1006,7 +1024,7 @@ export default function Studio() {
       await run();
       return;
     }
-    for (const k of ["video", "product", "matte"] as Asset[])
+    for (const k of assets)
       if (has(k) && !urls[k]) {
         message("Thiếu " + title[k]);
         return;
@@ -1026,16 +1044,20 @@ export default function Studio() {
     video,
     matte,
     product,
+    background,
   };
   const names = Object.fromEntries(
-    (["video", "product", "matte"] as Asset[]).map((k) => [
+    assets.map((k) => [
       k,
       files[k]?.name ||
         (demo[k] && !removed[k]
           ? "Mẫu · " +
-            { video: "video.mp4", matte: "mask.mp4", product: "vay-hong.png" }[
-              k
-            ]
+            {
+              video: "video.mp4",
+              matte: "mask.mp4",
+              product: "vay-hong.png",
+              background: "nen.png",
+            }[k]
           : ""),
     ]),
   );

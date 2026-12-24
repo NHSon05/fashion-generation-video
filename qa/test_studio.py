@@ -198,6 +198,33 @@ class StudioUI(unittest.TestCase):
         expect(page.get_by_label("Seed", exact=True)).to_have_value("1234")
         expect(page.locator(".t-gallery .picked")).to_have_attribute("title", "Chọn b.png")
 
+    def test_workflow_background_node(self):
+        page = self.p
+        page.add_init_script("""
+          const send = window.fetch;
+          window.fetch = (u, o) => {
+            if (o?.body instanceof FormData) window.__sent = [...o.body.keys()];
+            return send(u, o);
+          };""")
+        page.goto(self.url)
+        page.get_by_role("navigation").get_by_text("Workflow", exact=True).click()
+        page.locator("button.add.tool").click()
+        page.get_by_role("button", name="Load Background").click()
+        bg = page.locator(".n-background")
+        expect(bg).to_be_visible()
+        for label, name in [("Video gốc", "person.png"), ("Ảnh sản phẩm", "dress.png"), ("Ảnh nền", "beach.png")]:
+            self.pick(label, name)
+        run = page.get_by_title("Ctrl / Cmd + Enter")
+        run.click()
+        expect(page.get_by_role("status")).to_contain_text("node rời")
+        bg.locator(".react-flow__handle.source").drag_to(
+            page.locator('.n-tryon .react-flow__handle[data-handleid="background"]'))
+        expect(page.locator(".react-flow__edge")).to_have_count(7)
+        with page.expect_response(lambda r: r.url.endswith("/api/jobs")) as sent:
+            run.click()
+        self.assertEqual(sent.value.status, 202, sent.value.text())
+        self.assertIn("background", page.evaluate("window.__sent"))
+
     def ready(self):
         self.p.goto(self.url)
         self.pick("Tải video", "person.png")
