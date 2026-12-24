@@ -31,9 +31,11 @@ else:
     pipe.vae.to("cuda")
     pipe.transformer.enable_group_offload(
         onload_device=torch.device("cuda"), offload_device=torch.device("cpu"),
-        offload_type="block_level", num_blocks_per_group=4, use_stream=False,
+        # Pinned RAM + a CUDA stream copies the next group while this one computes; without it
+        # an A100 40 GB waited ~190 s/step on plain pageable copies (GPU at 16 %).
+        offload_type="block_level", num_blocks_per_group=4, use_stream=True,
     )
-    print("Qwen · BF16 · chuyển theo nhóm 4 lớp giữa CPU và GPU", flush=True)
+    print("Qwen · BF16 · chuyển theo nhóm 4 lớp giữa CPU và GPU, tải trước bằng CUDA stream", flush=True)
 if hasattr(pipe.vae, "enable_tiling"):
     pipe.vae.enable_tiling()
 print("QWEN READY ·", N, "bước", flush=True)

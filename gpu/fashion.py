@@ -80,18 +80,32 @@ def interpreter():
 def fetch(folder, items, reserve, client=None):
     """Download pinned files with resume, then check size and SHA-256 before use."""
     folder.mkdir(parents=True, exist_ok=True)
+    # shortcut: a file hashed once is trusted while its size and mtime stay the same; delete this
+    # ledger to force a full re-hash, and drop it if models ever live on storage others can write.
+    ledger = folder / ".sha256-ok.json"
+    hashed = json.loads(ledger.read_text()) if ledger.exists() else {}
+
+    def mark(file, item):
+        s = file.stat()
+        return [item["path"], s.st_size, s.st_mtime_ns]
 
     def valid(file, item):
         if not file.is_file() or file.stat().st_size != item["size"]:
             return False
         if item["sha256"]:
+            if file == folder / item["path"] and hashed.get(item["sha256"]) == mark(file, item):
+                return True
             with file.open("rb") as f:
-                return hashlib.file_digest(f, "sha256").hexdigest() == item["sha256"]
+                ok = hashlib.file_digest(f, "sha256").hexdigest() == item["sha256"]
+            if ok and file == folder / item["path"]:
+                hashed[item["sha256"]] = mark(file, item)
+            return ok
         if item["path"].endswith(".json"):
             json.loads(file.read_text())
         return True
 
     todo = [i for i in items if not valid(folder / i["path"], i)]
+    ledger.write_text(json.dumps(hashed))
     need = sum(i["size"] for i in todo)
     if need and shutil.disk_usage(folder).free < need + reserve:
         raise RuntimeError(f"Thiếu đĩa: cần {need / 1e9:.1f} GB cho model.")
@@ -123,6 +137,9 @@ def fetch(folder, items, reserve, client=None):
                         tmp.unlink()
                         raise OSError("Kích thước hoặc SHA-256 không khớp")
                     tmp.replace(target)
+                    if i["sha256"]:
+                        hashed[i["sha256"]] = mark(target, i)
+                        ledger.write_text(json.dumps(hashed))
                     print("OK ·", i["path"], flush=True)
                     break
                 except (OSError, httpx.HTTPError) as exc:

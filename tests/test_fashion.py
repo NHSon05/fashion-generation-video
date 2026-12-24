@@ -271,6 +271,12 @@ class FashionEngineTest(unittest.TestCase):
             self.assertEqual(seen, ["bytes=1500-"])
             fashion.fetch(d, [item], reserve=0, client=c)  # cached: no new request
             self.assertEqual(len(seen), 1)
+            with patch.object(fashion.hashlib, "file_digest", side_effect=AssertionError("re-hashed")):
+                fashion.fetch(d, [item], reserve=0, client=c)  # unchanged file: no 57 GB re-hash per job
+            (d / "w/model.bin").write_bytes(data[::-1])  # same size, new content and mtime
+            with self.assertRaises(RuntimeError):
+                fashion.fetch(d, [item], reserve=0, client=httpx.Client(transport=httpx.MockTransport(
+                    lambda req: httpx.Response(200, content=b"x" * len(data)))))
             bad = dict(item, path="w/other.bin", sha256="0" * 64)
             with self.assertRaises(RuntimeError):
                 fashion.fetch(d, [bad], reserve=0, client=c)
