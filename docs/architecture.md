@@ -40,6 +40,7 @@ flowchart TD
 | `gpu/graph.py` | Pydantic kiểm tra 8 loại node, cổng và tham số. Biên dịch sang đồ thị ComfyUI | Chỉ chấp nhận Studio v1. Không chạy Python, đường dẫn hay node tùy ý từ trình duyệt |
 | `gpu/media.py` | ffprobe đọc kích thước hiển thị, FFmpeg chọn đoạn, giữ tỷ lệ và thêm viền | Áp dụng cùng phép biến đổi cho nguồn và mask. Đầu ra H.264 chưa có âm thanh |
 | `gpu/comfy.py` | Kiểm tra node, chuyển tệp, gửi prompt, đọc lịch sử và xác thực đường dẫn kết quả | Giữ `job.id` và `prompt_id` riêng để đối soát khi đứt kết nối |
+| `gpu/fashion.py` · `gpu/workers/` · `gpu/fashion.json` | Engine ảnh → video lấy từ notebook A100: Qwen-Image-Edit-2511 BF16 tạo ảnh thử đồ từ ảnh người mẫu và trang phục, Wan2.2 I2V A14B GGUF Q4_K_M tạo video từ ảnh đã duyệt. Tải model ghim revision và SHA-256, có tiếp tục khi đứt. Mỗi model chạy trong tiến trình riêng bằng Python có CUDA của Colab (`FASHION_PYTHON`) và thư viện ghim trong thư mục riêng | Bật khi có `FASHION_ROOT`; không chạy chung với ComfyUI. Cần GPU BF16 ≥ 40 GB. Chuyển động do prompt tạo mới, không giữ video gốc |
 | `gpu/state.py` | Bảng chuyển trạng thái job, quyết định khi API khởi động lại, phân loại lỗi `connection`, `media`, `oom`, `engine`, `reconcile`, `system` | Chuyển sai thứ tự là lỗi. Job `failed` có thêm trường `kind` |
 | `gpu/doctor.py`, `gpu/weights.py` | Kiểm tra môi trường và ba trọng số theo `gpu/weights.json` | Chỉ tải khi chủ động dùng `--fetch`. Kiểm tra trước khi chạy không đo VRAM đỉnh |
 | `workflows/`, `tests/`, `specs/` | Cấu hình chạy lại, kiểm thử, tiêu chí chấp nhận | Cố định seed, mốc bắt đầu, mask và đầu vào khi so hai model |
@@ -53,7 +54,10 @@ Bố cục, prompt, cấu hình và mã tác vụ gần nhất có thể còn tr
 | `GET /api/info` | Trả `engine` và tình trạng tìm thấy ffmpeg, ffprobe. Nhãn comfy chỉ cho biết cấu hình |
 | `POST /api/jobs` | Header `X-Studio: 1`, multipart gồm `graph` dạng chuỗi JSON, `video`, `product` nếu thay đồ, `matte` nếu dùng mask video, `background` nếu nối node Ảnh nền (ghép cạnh ảnh trang phục thành một ảnh tham chiếu vì VACE chỉ đọc một ảnh; chỉ có tác dụng trong vùng mask, prompt mô tả vai trò của ảnh). Header `X-Request-Id` (UUID, tùy chọn): gửi lại cùng mã và cùng nội dung trả lại job cũ, khác nội dung trả 409. 202 trả `id` |
 | `GET /api/jobs/{id}` | Giao diện đọc trạng thái khoảng 1,8 giây/lần. 404 nếu không có bản ghi |
-| `GET /api/jobs/{id}/video` | 200 trả MP4 khi hoàn tất, 409 khi chưa có kết quả |
+| `GET /api/jobs/{id}/video` | 200 trả MP4 khi hoàn tất, 409 khi chưa có kết quả hoặc job là ảnh thử đồ |
+| `POST /api/looks` | Header `X-Studio: 1`, `X-Request-Id` như trên. Multipart gồm `settings` (JSON: `edit`, `seed`, `steps` 20/30/40), `person`, `garment` (PNG, JPG, WebP, cạnh ≥ 240 px, ≤ 24 MP, ≤ 20 MiB). 202 trả `id` của job `kind=look`. Máy ComfyUI trả 422 |
+| `GET /api/jobs/{id}/image` | PNG ảnh thử đồ khi job `look` hoàn tất, 409 nếu chưa có |
+| `POST /api/looks/{id}/clips` | `settings` (JSON: `motion`, `profile` test/3s/3s_HQ, `seed`) cho một job `look` đã xong. 202 trả job `kind=clip`, video tải ở `/video`. Trên CPU cả hai job là bản mô phỏng `ai=false` |
 
 API nhận tối đa 220 MiB cho cả yêu cầu, 100 MiB cho nguồn, 15 MiB cho sản phẩm và 100 MiB cho mask. Giao diện giới hạn mỗi ảnh ở 15 MiB. Lỗi 413 báo kích thước yêu cầu, 422 báo cấu hình hoặc tệp thiếu, 409 khi máy bận. Lỗi giải mã và lỗi inference có thể phát sinh sau 202, cần xem trạng thái cuối.
 

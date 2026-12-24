@@ -1,0 +1,255 @@
+"""Model photo + garment → look image → video, through the Studio API."""
+import hashlib
+import json
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+import uuid
+from pathlib import Path
+from unittest.mock import patch
+
+import httpx
+from fastapi.testclient import TestClient
+
+from gpu import app as service, fashion, media, state
+
+
+def image(folder, name, color, size="300x450"):
+    path = folder / name
+    subprocess.run(
+        ["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", f"color={color}:s={size}",
+         "-frames:v", "1", str(path)],
+        check=True,
+    )
+    return path
+
+
+class FashionApiTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.folder = Path(cls.tmp.name)
+        image(cls.folder, "person.png", "white")
+        image(cls.folder, "dress.png", "pink")
+        image(cls.folder, "tiny.png", "pink", "100x100")
+        cls.client = TestClient(service.app, headers={"X-Studio": "1"})
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp(dir=self.folder))
+        for target, value in [("ROOT", self.root), ("ENGINE", "check")]:
+            change = patch.object(service, target, value)
+            change.start()
+            self.addCleanup(change.stop)
+
+    def files(self, garment="dress.png"):
+        return {
+            "person": ("person.png", (self.folder / "person.png").read_bytes()),
+            "garment": ("garment.png", (self.folder / garment).read_bytes()),
+        }
+
+    def wait(self, key):
+        for _ in range(300):
+            job = self.client.get(f"/api/jobs/{key}").json()
+            if job["status"] in state.END:
+                return job
+            time.sleep(0.05)
+        self.fail("timeout")
+
+    def look(self, settings=None, **kw):
+        r = self.client.post("/api/looks", data={"settings": json.dumps(settings or {})},
+                             files=self.files(**kw))
+        return r
+
+    def test_look_then_clip_on_cpu(self):
+        r = self.look({"edit": "Mặc váy hồng", "seed": 7, "steps": 20})
+        self.assertEqual(r.status_code, 202, r.text)
+        job = self.wait(r.json()["id"])
+        self.assertEqual((job["status"], job["kind"], job["ai"]), ("done", "look", False))
+        self.assertEqual(job["look"]["seed"], 7)
+        png = self.client.get(f"/api/jobs/{job['id']}/image")
+        self.assertEqual(png.headers["content-type"], "image/png")
+        self.assertEqual(self.client.get(f"/api/jobs/{job['id']}/video").status_code, 409)
+
+        r = self.client.post(f"/api/looks/{job['id']}/clips",
+                             data={"settings": json.dumps({"motion": "Xoay nhẹ", "profile": "test"})})
+        self.assertEqual(r.status_code, 202, r.text)
+        clip = self.wait(r.json()["id"])
+        self.assertEqual((clip["status"], clip["kind"], clip["ai"], clip["parent"]),
+                         ("done", "clip", False, job["id"]))
+        out = self.root / clip["id"] / "result.mp4"
+        self.assertEqual(media.mp4(out, 17), (320, 480))
+        self.assertEqual(self.client.get(f"/api/jobs/{clip['id']}/video").status_code, 200)
+        self.assertEqual(self.client.get(f"/api/jobs/{clip['id']}/image").status_code, 409)
+
+    def test_bad_settings_and_inputs(self):
+        self.assertEqual(self.look({"steps": 25}).status_code, 422)
+        self.assertEqual(self.look({"edit": ""}).status_code, 422)
+        r = self.client.post("/api/looks", data={"settings": "{}"},
+                             files={"person": self.files()["person"]})
+        self.assertEqual(r.status_code, 422)
+        job = self.wait(self.look(garment="tiny.png").json()["id"])
+        self.assertEqual((job["status"], job["kind"]), ("failed", "media"))
+        self.assertIn("240", job["error"])
+
+    def test_clip_needs_finished_look(self):
+        missing = self.client.post(f"/api/looks/{'0' * 32}/clips", data={"settings": "{}"})
+        self.assertEqual(missing.status_code, 404)
+        look = self.wait(self.look().json()["id"])
+        bad = self.client.post(f"/api/looks/{look['id']}/clips",
+                               data={"settings": json.dumps({"profile": "4k"})})
+        self.assertEqual(bad.status_code, 422)
+        clip = self.wait(self.client.post(f"/api/looks/{look['id']}/clips", data={"settings": "{}"}).json()["id"])
+        again = self.client.post(f"/api/looks/{clip['id']}/clips", data={"settings": "{}"})
+        self.assertEqual(again.status_code, 409)
+
+    def test_same_request_id_returns_one_look(self):
+        rid = str(uuid.uuid4())
+        with patch.object(service.pool, "submit") as enqueue:
+            first = self.client.post("/api/looks", data={"settings": "{}"}, files=self.files(),
+                                     headers={"X-Request-Id": rid})
+            second = self.client.post("/api/looks", data={"settings": "{}"}, files=self.files(),
+                                      headers={"X-Request-Id": rid})
+            other = self.client.post("/api/looks", data={"settings": json.dumps({"seed": 1})},
+                                     files=self.files(), headers={"X-Request-Id": rid})
+        service.slot.release()
+        self.assertEqual(first.json()["id"], second.json()["id"])
+        self.assertEqual(other.status_code, 409)
+        self.assertEqual(enqueue.call_count, 1)
+
+    def test_engine_runs_workers_and_maps_oom(self):
+        def fake_look(t, cfg, report):
+            report("rendering", log="Qwen 3/20")
+            (t / "look.png").write_bytes((self.folder / "dress.png").read_bytes())
+
+        with patch.object(service, "ENGINE", "fashion"), patch.object(fashion, "look", fake_look):
+            job = self.wait(self.look().json()["id"])
+        self.assertEqual((job["status"], job["ai"], job["log"]), ("done", True, "Qwen 3/20"))
+
+        def oom(t, cfg, report):
+            raise state.OutOfMemory("GPU thiếu VRAM. Chọn profile test rồi chạy lại.")
+
+        with patch.object(service, "ENGINE", "fashion"), patch.object(fashion, "clip", oom):
+            r = self.client.post(f"/api/looks/{job['id']}/clips", data={"settings": "{}"})
+            clip = self.wait(r.json()["id"])
+        self.assertEqual((clip["status"], clip["kind"]), ("failed", "oom"))
+        self.assertIn("profile test", clip["error"])
+
+    def test_engine_plumbing_with_stand_in_workers(self):
+        """Real fashion.look/clip and worker(), with tiny scripts in place of Qwen and Wan."""
+        models = self.root / "models"
+        (models / "wan").mkdir(parents=True)
+        qwen = "import shutil\nshutil.copy(GARMENT, OUT)\nprint('Qwen', N, SEED, MODEL)\n"
+        wan = (
+            "import subprocess, pathlib\n"
+            "assert pathlib.Path.cwd().name == 'wan' and pathlib.Path(CACHE).parent.is_dir()\n"
+            "subprocess.run(['ffmpeg','-loglevel','error','-y','-loop','1','-framerate','16','-i',START,"
+            "'-vf',f'scale={W}:{H},setsar=1','-frames:v',str(F),'-c:v','libx264','-pix_fmt','yuv420p',OUT],check=True)\n"
+            "print('LowNoise', STEPS, '/', STEPS)\n"
+        )
+        with patch.object(service, "ENGINE", "fashion"), patch.object(fashion, "deps", lambda stage: {}), \
+                patch.object(fashion, "fetch", lambda *a, **k: None), patch.object(fashion, "QWEN_SRC", qwen), \
+                patch.object(fashion, "WAN_SRC", wan), \
+                patch.dict("os.environ", FASHION_ROOT=str(models), FASHION_PYTHON=sys.executable):
+            look = self.wait(self.look({"steps": 20}).json()["id"])
+            self.assertEqual((look["status"], look["ai"]), ("done", True), look.get("error"))
+            r = self.client.post(f"/api/looks/{look['id']}/clips",
+                                 data={"settings": json.dumps({"profile": "3s"})})
+            clip = self.wait(r.json()["id"])
+        self.assertEqual((clip["status"], clip["ai"]), ("done", True), clip.get("error"))
+        self.assertEqual(media.mp4(self.root / clip["id"] / "result.mp4", 49), (320, 480))
+
+    def test_engines_refuse_the_other_flow(self):
+        with patch.object(service, "ENGINE", "comfy"):
+            self.assertEqual(self.look().status_code, 422)
+        with patch.object(service, "ENGINE", "fashion"):
+            g = dict(version=1, nodes=["video", "product", "zone", "tryon", "export"],
+                     edges=[["video", "tryon", "video"], ["product", "tryon", "product"],
+                            ["zone", "tryon", "mask"], ["tryon", "export", "video"]], settings={})
+            r = self.client.post("/api/jobs", data={"graph": json.dumps(g)},
+                                 files={"video": ("v.png", b"x"), "product": ("p.png", b"x")})
+            self.assertEqual(r.status_code, 422)
+
+    def test_restart_marks_fashion_job_for_rerun(self):
+        key = uuid.uuid4().hex
+        (self.root / key).mkdir()
+        record = dict(id=key, status="rendering", created=time.time(), engine="fashion", kind="clip")
+        (self.root / key / "record.json").write_text(json.dumps(record))
+        with patch.object(service, "ENGINE", "fashion"):
+            service.recover()
+        job = json.loads((self.root / key / "record.json").read_text())
+        self.assertEqual((job["status"], job["kind"]), ("failed", "restart"))
+        self.assertIn("bước đã lưu", job["error"])
+
+    def test_proxy_origin_opt_in(self):
+        origin = "https://8000-abc.prod.colab.dev"
+        r = self.client.post("/api/looks", data={"settings": "{}"}, files=self.files(),
+                             headers={"Origin": origin})
+        self.assertEqual(r.status_code, 403)
+        with patch.object(service, "ORIGIN", origin):
+            r = self.client.post("/api/looks", data={"settings": "{}"}, files=self.files(),
+                                 headers={"Origin": origin})
+        self.assertEqual(r.status_code, 202, r.text)
+        self.wait(r.json()["id"])
+
+
+class FashionEngineTest(unittest.TestCase):
+    def test_manifest_is_pinned(self):
+        for name, items in fashion.MANIFEST.items():
+            for i in items:
+                self.assertRegex(i["rev"], r"^[0-9a-f]{40}$")
+                if i["size"] > 100_000_000:
+                    self.assertRegex(i["sha256"] or "", r"^[0-9a-f]{64}$", i["path"])
+        total = {k: round(sum(i["size"] for i in v) / 1e9, 1) for k, v in fashion.MANIFEST.items()}
+        self.assertEqual(total, {"qwen": 57.7, "wan": 31.2})
+
+    def test_fetch_resumes_and_checks_sha(self):
+        data = b"weights" * 1000
+        item = dict(repo="r/m", rev="a" * 40, path="w/model.bin", size=len(data),
+                    sha256=hashlib.sha256(data).hexdigest())
+        seen = []
+
+        def serve(req):
+            seen.append(req.headers.get("range"))
+            start = int(req.headers["range"][6:-1]) if "range" in req.headers else 0
+            code = 206 if start else 200
+            return httpx.Response(code, content=data[start:],
+                                  headers={"Content-Range": f"bytes {start}-{len(data) - 1}/{len(data)}"})
+
+        with tempfile.TemporaryDirectory() as tmp, httpx.Client(transport=httpx.MockTransport(serve)) as c:
+            d = Path(tmp)
+            (d / "w").mkdir()
+            (d / "w/model.bin.partial").write_bytes(data[:1500])
+            fashion.fetch(d, [item], reserve=0, client=c)
+            self.assertEqual((d / "w/model.bin").read_bytes(), data)
+            self.assertEqual(seen, ["bytes=1500-"])
+            fashion.fetch(d, [item], reserve=0, client=c)  # cached: no new request
+            self.assertEqual(len(seen), 1)
+            bad = dict(item, path="w/other.bin", sha256="0" * 64)
+            with self.assertRaises(RuntimeError):
+                fashion.fetch(d, [bad], reserve=0, client=c)
+            self.assertFalse((d / "w/other.bin").exists())
+
+    def test_worker_streams_log_and_detects_oom(self):
+        lines = []
+        report = lambda status, **f: lines.append(f["log"])
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            ok = "print('HighNoise 1 /', STEPS)\nprint('done', OUT)\n"
+            fashion.worker(d, ok, dict(STEPS=14, OUT="x.mp4"), {}, report, python=sys.executable)
+            self.assertIn("HighNoise 1 / 14", lines)
+            self.assertTrue((d / "worker.log").read_text().startswith("HighNoise"))
+            with self.assertRaises(state.OutOfMemory):
+                fashion.worker(d, "raise SystemExit('CUDA out of memory')", {}, {}, report,
+                               python=sys.executable)
+            with self.assertRaises(RuntimeError):
+                fashion.worker(d, "raise SystemExit(3)", {}, {}, report, python=sys.executable)
+
+
+if __name__ == "__main__":
+    unittest.main()

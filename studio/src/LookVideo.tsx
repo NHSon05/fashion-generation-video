@@ -1,0 +1,348 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import { Check, Download, ImagePlus, Play, Shirt, User } from "lucide-react";
+
+// Model photo + garment → Qwen look (approve) → Wan clip. Mirrors notebooks/Fashion-TryOn-Colab-A100.ipynb.
+type Job = {
+  id: string;
+  status: string;
+  ai?: boolean;
+  error?: string;
+  log?: string;
+  seconds?: number;
+};
+const words: Record<string, string> = {
+  sending: "Đang tải lên",
+  queued: "Đang đợi",
+  preparing: "Kiểm tra ảnh",
+  validated: "Đã kiểm tra",
+  submitting: "Khởi động model",
+  rendering: "Đang chạy model",
+  done: "Đã xong",
+  failed: "Lỗi",
+};
+const profiles = {
+  test: "test · 320 × 480 · 17 khung",
+  "3s": "3s · 320 × 480 · 49 khung",
+  "3s_HQ": "3s_HQ · 480 × 720 · 49 khung",
+};
+const ended = (j: Job | null) => !j || ["done", "failed"].includes(j.status);
+
+async function post(url: string, body: FormData) {
+  // One id per click: a resend after a lost response gets the same job back.
+  const headers = { "X-Studio": "1", "X-Request-Id": crypto.randomUUID() };
+  for (let tries = 3; ; tries--) {
+    try {
+      const r = await fetch(url, { method: "POST", headers, body });
+      const j = await r.json();
+      if (!r.ok)
+        throw Error(
+          typeof j.detail === "string"
+            ? j.detail
+            : "Kiểm tra lại ảnh và thông số.",
+        );
+      return j.id as string;
+    } catch (e) {
+      if (!(e instanceof TypeError) || tries <= 1) throw e;
+      await new Promise((ok) => setTimeout(ok, 1500));
+    }
+  }
+}
+
+function usePoll(job: Job | null, set: (j: Job) => void) {
+  useEffect(() => {
+    if (!job?.id || ended(job)) return;
+    let stop = false,
+      t = 0;
+    const tick = async () => {
+      try {
+        const r = await fetch("/api/jobs/" + job.id);
+        if (r.ok && !stop) set(await r.json());
+      } catch {}
+      if (!stop) t = window.setTimeout(tick, 1500);
+    };
+    tick();
+    return () => {
+      stop = true;
+      clearTimeout(t);
+    };
+  }, [job?.id, job?.status]);
+}
+
+function Photo({
+  label,
+  file,
+  pick,
+  Icon,
+}: {
+  label: string;
+  file?: File;
+  pick: (f?: File) => void;
+  Icon: typeof User;
+}) {
+  const [url, setUrl] = useState("");
+  useEffect(() => {
+    if (!file) return setUrl("");
+    const u = URL.createObjectURL(file);
+    setUrl(u);
+    return () => URL.revokeObjectURL(u);
+  }, [file]);
+  return (
+    <label className="lv-photo">
+      {url ? <img src={url} alt={label + " đã chọn"} /> : <Icon size={30} />}
+      <span>{file?.name || label}</span>
+      <input
+        type="file"
+        hidden
+        aria-label={label}
+        accept="image/jpeg,image/png,image/webp"
+        onChange={(e) => {
+          pick(e.target.files?.[0]);
+          e.target.value = "";
+        }}
+      />
+    </label>
+  );
+}
+
+function Status({ job }: { job: Job | null }) {
+  if (!job) return null;
+  return (
+    <p
+      className={"lv-status" + (job.status === "failed" ? " bad" : "")}
+      role="status"
+    >
+      {words[job.status] || job.status}
+      {job.seconds ? ` · ${Math.round(job.seconds)} s` : ""}
+      {job.status === "failed"
+        ? " · " + job.error
+        : job.log && !ended(job)
+          ? " · " + job.log
+          : ""}
+    </p>
+  );
+}
+
+export function LookVideo({ engine }: { engine?: string }) {
+  const [person, setPerson] = useState<File>(),
+    [garment, setGarment] = useState<File>();
+  const [edit, setEdit] = useState(""),
+    [seed, setSeed] = useState(42),
+    [steps, setSteps] = useState(30);
+  const [motion, setMotion] = useState(""),
+    [profile, setProfile] = useState<keyof typeof profiles>("test");
+  const [look, setLook] = useState<Job | null>(null),
+    [approved, approve] = useState(false),
+    [clip, setClip] = useState<Job | null>(null),
+    [msg, message] = useState("");
+  usePoll(look, setLook);
+  usePoll(clip, setClip);
+  const busy = !ended(look) || !ended(clip);
+  // Any change to what the look is made from makes the current look stale.
+  const stale = () => {
+    setLook(null);
+    approve(false);
+    setClip(null);
+    message("");
+  };
+
+  async function makeLook() {
+    if (!person || !garment)
+      return message("Chọn ảnh người mẫu và ảnh trang phục.");
+    const body = new FormData();
+    body.set(
+      "settings",
+      JSON.stringify({ seed, steps, ...(edit.trim() ? { edit } : {}) }),
+    );
+    body.set("person", person);
+    body.set("garment", garment);
+    stale();
+    setLook({ id: "", status: "sending" });
+    try {
+      setLook({ id: await post("/api/looks", body), status: "queued" });
+    } catch (e) {
+      setLook(null);
+      message(String(e));
+    }
+  }
+  async function makeClip() {
+    const body = new FormData();
+    body.set(
+      "settings",
+      JSON.stringify({ seed, profile, ...(motion.trim() ? { motion } : {}) }),
+    );
+    setClip({ id: "", status: "sending" });
+    try {
+      setClip({
+        id: await post(`/api/looks/${look!.id}/clips`, body),
+        status: "queued",
+      });
+    } catch (e) {
+      setClip(null);
+      message(String(e));
+    }
+  }
+  const lookDone = look?.status === "done";
+  const sim = engine !== "fashion";
+  return (
+    <div className="lv">
+      <section>
+        <h2>1 · Ảnh thử đồ</h2>
+        <div className="lv-pair">
+          <Photo
+            label="Ảnh người mẫu"
+            file={person}
+            Icon={User}
+            pick={(f) => (setPerson(f), stale())}
+          />
+          <Photo
+            label="Ảnh trang phục"
+            file={garment}
+            Icon={Shirt}
+            pick={(f) => (setGarment(f), stale())}
+          />
+        </div>
+        <label>
+          Prompt thay đồ
+          <textarea
+            aria-label="Prompt thay đồ"
+            rows={5}
+            maxLength={1500}
+            placeholder="Để trống: dùng prompt mặc định của notebook (giữ mặt, tay, tư thế, nền; thay đúng trang phục ở ảnh 2)."
+            value={edit}
+            onChange={(e) => (setEdit(e.target.value), stale())}
+          />
+        </label>
+        <div className="lv-row">
+          <label>
+            Seed
+            <input
+              aria-label="Seed ảnh"
+              type="number"
+              min={0}
+              max={2147483647}
+              value={seed}
+              onChange={(e) => (setSeed(Number(e.target.value)), stale())}
+            />
+          </label>
+          <label>
+            Bước Qwen
+            <select
+              value={steps}
+              onChange={(e) => (setSteps(+e.target.value), stale())}
+            >
+              {[20, 30, 40].map((n) => (
+                <option key={n}>{n}</option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <button className="lv-go" disabled={busy} onClick={makeLook}>
+          <ImagePlus size={16} />
+          Tạo ảnh thử đồ
+        </button>
+        <Status job={look} />
+      </section>
+
+      <section>
+        <h2>2 · Duyệt ảnh</h2>
+        {lookDone ? (
+          <>
+            <img
+              className="lv-look"
+              alt="Ảnh thử đồ"
+              src={`/api/jobs/${look!.id}/image`}
+            />
+            <p className="lv-note">
+              {look!.ai
+                ? "Qwen-Image-Edit-2511 · BF16"
+                : "Mô phỏng CPU · chưa thay đồ, chỉ là ảnh người mẫu"}
+              . Kiểm tra mặt, tay, màu, cổ áo, dây vai, đường may và độ dài
+              trước khi duyệt.
+            </p>
+            <button
+              className={"lv-go" + (approved ? " on" : "")}
+              disabled={busy}
+              onClick={() => approve(!approved)}
+            >
+              <Check size={16} />
+              {approved ? "Đã duyệt" : "Duyệt ảnh"}
+            </button>
+          </>
+        ) : (
+          <p className="lv-note">Ảnh thử đồ sẽ hiện ở đây.</p>
+        )}
+      </section>
+
+      <section>
+        <h2>3 · Video</h2>
+        <label>
+          Prompt chuyển động
+          <textarea
+            aria-label="Prompt chuyển động"
+            rows={4}
+            maxLength={1500}
+            placeholder="Để trống: chuyển động nhẹ, máy quay cố định như notebook."
+            value={motion}
+            onChange={(e) => setMotion(e.target.value)}
+          />
+        </label>
+        <label>
+          Profile
+          <select
+            value={profile}
+            onChange={(e) =>
+              setProfile(e.target.value as keyof typeof profiles)
+            }
+          >
+            {Object.entries(profiles).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button
+          className="lv-go primary"
+          disabled={busy || !lookDone || !approved}
+          onClick={makeClip}
+        >
+          <Play size={16} fill="currentColor" />
+          Tạo video
+        </button>
+        <Status job={clip} />
+        {clip?.status === "done" && (
+          <>
+            <video
+              src={`/api/jobs/${clip.id}/video`}
+              controls
+              loop
+              playsInline
+            />
+            <p className="lv-note">
+              {clip.ai
+                ? "Wan2.2 I2V A14B"
+                : "Mô phỏng CPU · ảnh lặp lại, chưa có chuyển động"}
+            </p>
+            <a className="lv-go" href={`/api/jobs/${clip.id}/video`} download>
+              <Download size={16} />
+              Tải MP4
+            </a>
+          </>
+        )}
+        {msg && (
+          <p className="lv-status bad" role="alert">
+            {msg}
+          </p>
+        )}
+        {sim && (
+          <p className="lv-note">
+            Máy này chạy CPU: kết quả chỉ để kiểm tra luồng. Mở Studio từ
+            notebook A100 để chạy model thật.
+          </p>
+        )}
+      </section>
+    </div>
+  );
+}

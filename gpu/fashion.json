@@ -1,0 +1,342 @@
+{
+ "qwen": [
+  {
+   "repo": "Qwen/Qwen-Image-Edit-2511",
+   "rev": "6f3ccc0b56e431dc6a0c2b2039706d7d26f22cb9",
+   "path": "model_index.json",
+   "size": 516,
+   "sha256": null
+  },
+  {
+   "repo": "Qwen/Qwen-Image-Edit-2511",
+   "rev": "6f3ccc0b56e431dc6a0c2b2039706d7d26f22cb9",
+   "path": "processor/added_tokens.json",
+   "size": 605,
+   "sha256": null
+  },
+  {
+   "repo": "Qwen/Qwen-Image-Edit-2511",
+   "rev": "6f3ccc0b56e431dc6a0c2b2039706d7d26f22cb9",
+   "path": "processor/chat_template.jinja",
+   "size": 1017,
+   "sha256": null
+  },
+  {
+   "repo": "Qwen/Qwen-Image-Edit-2511",
+   "rev": "6f3ccc0b56e431dc6a0c2b2039706d7d26f22cb9",
+   "path": "processor/merges.txt",
+   "size": 1671853,
+   "sha256": null
+  },
+  {
+   "repo": "Qwen/Qwen-Image-Edit-2511",
+   "rev": "6f3ccc0b56e431dc6a0c2b2039706d7d26f22cb9",
+   "path": "processor/preprocessor_config.json",
+   "size": 826,
+   "sha256": null
+  },
+  {
+   "repo": "Qwen/Qwen-Image-Edit-2511",
+   "rev": "6f3ccc0b56e431dc6a0c2b2039706d7d26f22cb9",
+   "path": "processor/special_tokens_map.json",
+   "size": 613,
+   "sha256": null
+  },
+  {
+   "repo": "Qwen/Qwen-Image-Edit-2511",
+   "rev": "6f3ccc0b56e431dc6a0c2b2039706d7d26f22cb9",
+   "path": "processor/tokenizer.json",
+   "size": 11421896,
+   "sha256": "9c5ae00e602b8860cbd784ba82a8aa14e8feecec692e7076590d014d7b7fdafa"
+  },
+  {
+   "repo": "Qwen/Qwen-Image-Edit-2511",
+   "rev": "6f3ccc0b56e431dc6a0c2b2039706d7d26f22cb9",
+   "path": "processor/tokenizer_config.json",
+   "size": 4727,
+   "sha256": null
+  },
+  {
+   "repo": "Qwen/Qwen-Image-Edit-2511",
+   "rev": "6f3ccc0b56e431dc6a0c2b2039706d7d26f22cb9",
+   "path": "processor/video_preprocessor_config.json",
+   "size": 910,
+   "sha256": null
+  },
+  {
+   "repo": "Qwen/Qwen-Image-Edit-2511",
+   "rev": "6f3ccc0b56e431dc6a0c2b2039706d7d26f22cb9",
+   "path": "processor/vocab.json",
+   "size": 2776833,
+   "sha256": null
+  },
+  {
+   "repo": "Qwen/Qwen-Image-Edit-2511",
+   "rev": "6f3ccc0b56e431dc6a0c2b2039706d7d26f22cb9",
+   "path": "scheduler/scheduler_config.json",
+   "size": 485,
+   "sha256": null
+  },
+  {
+   "repo": "Qwen/Qwen-Image-Edit-2511",
+   "rev": "6f3ccc0b56e431dc6a0c2b2039706d7d26f22cb9",
+   "path": "text_encoder/config.json",
+   "size": 3146,
+   "sha256": null
+  },
+  {
+   "repo": "Qwen/Qwen-Image-Edit-2511",
+   "rev": "6f3ccc0b56e431dc6a0c2b2039706d7d26f22cb9",
+   "path": "text_encoder/generation_config.json",
+   "size": 244,
+   "sha256": null
+  },
+  {
+   "repo": "Qwen/Qwen-Image-Edit-2511",
+   "rev": "6f3ccc0b56e431dc6a0c2b2039706d7d26f22cb9",
+   "path": "text_encoder/model-00001-of-00004.safetensors",
+   "size": 4968243304,
+   "sha256": "d725335e4ea2399be706469e4b8807716a8fa64bd03468252e9f7acf2415fee4"
+  },
+  {
+   "repo": "Qwen/Qwen-Image-Edit-2511",
+   "rev": "6f3ccc0b56e431dc6a0c2b2039706d7d26f22cb9",
+   "path": "text_encoder/model-00002-of-00004.safetensors",
+   "size": 4991495816,
+   "sha256": "b1830db6908dcc76df3a71492acbcf2b8cac130114cf1f3c2d9edae8de8c6de3"
+  },
+  {
+   "repo": "Qwen/Qwen-Image-Edit-2511",
+   "rev": "6f3ccc0b56e431dc6a0c2b2039706d7d26f22cb9",
+   "path": "text_encoder/model-00003-of-00004.safetensors",
+   "size": 4932751040,
+   "sha256": "09c1807c6d00d7cab94f7db39d4c02ebb8537225ccde383861ac48db97945aa6"
+  },
+  {
+   "repo": "Qwen/Qwen-Image-Edit-2511",
+   "rev": "6f3ccc0b56e431dc6a0c2b2039706d7d26f22cb9",
+   "path": "text_encoder/model-00004-of-00004.safetensors",
+   "size": 1691924384,
+   "sha256": "5dd068336d14d45ffb43cef374d286cc6ba9d8741b028f90a7d040d847961f4a"
+  },
+  {
+   "repo": "Qwen/Qwen-Image-Edit-2511",
+   "rev": "6f3ccc0b56e431dc6a0c2b2039706d7d26f22cb9",
+   "path": "text_encoder/model.safetensors.index.json",
+   "size": 57655,
+   "sha256": null
+  },
+  {
+   "repo": "Qwen/Qwen-Image-Edit-2511",
+   "rev": "6f3ccc0b56e431dc6a0c2b2039706d7d26f22cb9",
+   "path": "tokenizer/added_tokens.json",
+   "size": 605,
+   "sha256": null
+  },
+  {
+   "repo": "Qwen/Qwen-Image-Edit-2511",
+   "rev": "6f3ccc0b56e431dc6a0c2b2039706d7d26f22cb9",
+   "path": "tokenizer/chat_template.jinja",
+   "size": 2427,
+   "sha256": null
+  },
+  {
+   "repo": "Qwen/Qwen-Image-Edit-2511",
+   "rev": "6f3ccc0b56e431dc6a0c2b2039706d7d26f22cb9",
+   "path": "tokenizer/merges.txt",
+   "size": 1671853,
+   "sha256": null
+  },
+  {
+   "repo": "Qwen/Qwen-Image-Edit-2511",
+   "rev": "6f3ccc0b56e431dc6a0c2b2039706d7d26f22cb9",
+   "path": "tokenizer/special_tokens_map.json",
+   "size": 613,
+   "sha256": null
+  },
+  {
+   "repo": "Qwen/Qwen-Image-Edit-2511",
+   "rev": "6f3ccc0b56e431dc6a0c2b2039706d7d26f22cb9",
+   "path": "tokenizer/tokenizer_config.json",
+   "size": 4686,
+   "sha256": null
+  },
+  {
+   "repo": "Qwen/Qwen-Image-Edit-2511",
+   "rev": "6f3ccc0b56e431dc6a0c2b2039706d7d26f22cb9",
+   "path": "tokenizer/vocab.json",
+   "size": 3383407,
+   "sha256": null
+  },
+  {
+   "repo": "Qwen/Qwen-Image-Edit-2511",
+   "rev": "6f3ccc0b56e431dc6a0c2b2039706d7d26f22cb9",
+   "path": "transformer/config.json",
+   "size": 362,
+   "sha256": null
+  },
+  {
+   "repo": "Qwen/Qwen-Image-Edit-2511",
+   "rev": "6f3ccc0b56e431dc6a0c2b2039706d7d26f22cb9",
+   "path": "transformer/diffusion_pytorch_model-00001-of-00005.safetensors",
+   "size": 9973578592,
+   "sha256": "2a0c30c9ba44a5f11c21ca139e37951430bbde814ff4e0b5b1a68b80530e7a1a"
+  },
+  {
+   "repo": "Qwen/Qwen-Image-Edit-2511",
+   "rev": "6f3ccc0b56e431dc6a0c2b2039706d7d26f22cb9",
+   "path": "transformer/diffusion_pytorch_model-00002-of-00005.safetensors",
+   "size": 9987326072,
+   "sha256": "54ec249b07b4376e19cf16b764054f03ca03ae2cfbd9939453e2085f4e9bd259"
+  },
+  {
+   "repo": "Qwen/Qwen-Image-Edit-2511",
+   "rev": "6f3ccc0b56e431dc6a0c2b2039706d7d26f22cb9",
+   "path": "transformer/diffusion_pytorch_model-00003-of-00005.safetensors",
+   "size": 9987307440,
+   "sha256": "c55157843525653161e8f6af5acc670ba3aceff04284f7cf657199d24d065e16"
+  },
+  {
+   "repo": "Qwen/Qwen-Image-Edit-2511",
+   "rev": "6f3ccc0b56e431dc6a0c2b2039706d7d26f22cb9",
+   "path": "transformer/diffusion_pytorch_model-00004-of-00005.safetensors",
+   "size": 9930685712,
+   "sha256": "ffcfb5a4895702635890a67bad183591e0ae515d794bdcb26e217b27a7f6d12d"
+  },
+  {
+   "repo": "Qwen/Qwen-Image-Edit-2511",
+   "rev": "6f3ccc0b56e431dc6a0c2b2039706d7d26f22cb9",
+   "path": "transformer/diffusion_pytorch_model-00005-of-00005.safetensors",
+   "size": 982130472,
+   "sha256": "2b2556b736629e10a5a0dfa14606f2057f4f81c2ba53f94103682c7ac42d4940"
+  },
+  {
+   "repo": "Qwen/Qwen-Image-Edit-2511",
+   "rev": "6f3ccc0b56e431dc6a0c2b2039706d7d26f22cb9",
+   "path": "transformer/diffusion_pytorch_model.safetensors.index.json",
+   "size": 198887,
+   "sha256": null
+  },
+  {
+   "repo": "Qwen/Qwen-Image-Edit-2511",
+   "rev": "6f3ccc0b56e431dc6a0c2b2039706d7d26f22cb9",
+   "path": "vae/config.json",
+   "size": 730,
+   "sha256": null
+  },
+  {
+   "repo": "Qwen/Qwen-Image-Edit-2511",
+   "rev": "6f3ccc0b56e431dc6a0c2b2039706d7d26f22cb9",
+   "path": "vae/diffusion_pytorch_model.safetensors",
+   "size": 253806966,
+   "sha256": "0c8bc8b758c649abef9ea407b95408389a3b2f610d0d10fcb054fe171d0a8344"
+  }
+ ],
+ "wan": [
+  {
+   "repo": "Wan-AI/Wan2.2-I2V-A14B-Diffusers",
+   "rev": "596658fd9ca6b7b71d5057529bbf319ecbc61d74",
+   "path": "scheduler/scheduler_config.json",
+   "size": 820,
+   "sha256": null
+  },
+  {
+   "repo": "Wan-AI/Wan2.2-I2V-A14B-Diffusers",
+   "rev": "596658fd9ca6b7b71d5057529bbf319ecbc61d74",
+   "path": "text_encoder/config.json",
+   "size": 855,
+   "sha256": null
+  },
+  {
+   "repo": "Wan-AI/Wan2.2-I2V-A14B-Diffusers",
+   "rev": "596658fd9ca6b7b71d5057529bbf319ecbc61d74",
+   "path": "text_encoder/model-00001-of-00003.safetensors",
+   "size": 4935812536,
+   "sha256": "a8e861969c7433e707cc5a74065d795d36cca07ec96eb6763eb4083df7248f58"
+  },
+  {
+   "repo": "Wan-AI/Wan2.2-I2V-A14B-Diffusers",
+   "rev": "596658fd9ca6b7b71d5057529bbf319ecbc61d74",
+   "path": "text_encoder/model-00002-of-00003.safetensors",
+   "size": 4983103192,
+   "sha256": "d57d948ece4837d850b7a859a4415121d57cacf8b9ee1d4db200c67f592902d7"
+  },
+  {
+   "repo": "Wan-AI/Wan2.2-I2V-A14B-Diffusers",
+   "rev": "596658fd9ca6b7b71d5057529bbf319ecbc61d74",
+   "path": "text_encoder/model-00003-of-00003.safetensors",
+   "size": 1442935480,
+   "sha256": "0da9ee284e21d1406df708788db1d502d95d75f69faa25cd26151bf8829b7c5f"
+  },
+  {
+   "repo": "Wan-AI/Wan2.2-I2V-A14B-Diffusers",
+   "rev": "596658fd9ca6b7b71d5057529bbf319ecbc61d74",
+   "path": "text_encoder/model.safetensors.index.json",
+   "size": 22476,
+   "sha256": null
+  },
+  {
+   "repo": "Wan-AI/Wan2.2-I2V-A14B-Diffusers",
+   "rev": "596658fd9ca6b7b71d5057529bbf319ecbc61d74",
+   "path": "tokenizer/special_tokens_map.json",
+   "size": 7079,
+   "sha256": null
+  },
+  {
+   "repo": "Wan-AI/Wan2.2-I2V-A14B-Diffusers",
+   "rev": "596658fd9ca6b7b71d5057529bbf319ecbc61d74",
+   "path": "tokenizer/spiece.model",
+   "size": 4548313,
+   "sha256": "e3909a67b780650b35cf529ac782ad2b6b26e6d1f849d3fbb6a872905f452458"
+  },
+  {
+   "repo": "Wan-AI/Wan2.2-I2V-A14B-Diffusers",
+   "rev": "596658fd9ca6b7b71d5057529bbf319ecbc61d74",
+   "path": "tokenizer/tokenizer.json",
+   "size": 16837459,
+   "sha256": "20a46ac256746594ed7e1e3ef733b83fbc5a6f0922aa7480eda961743de080ef"
+  },
+  {
+   "repo": "Wan-AI/Wan2.2-I2V-A14B-Diffusers",
+   "rev": "596658fd9ca6b7b71d5057529bbf319ecbc61d74",
+   "path": "tokenizer/tokenizer_config.json",
+   "size": 61758,
+   "sha256": null
+  },
+  {
+   "repo": "Wan-AI/Wan2.2-I2V-A14B-Diffusers",
+   "rev": "596658fd9ca6b7b71d5057529bbf319ecbc61d74",
+   "path": "transformer/config.json",
+   "size": 495,
+   "sha256": null
+  },
+  {
+   "repo": "Wan-AI/Wan2.2-I2V-A14B-Diffusers",
+   "rev": "596658fd9ca6b7b71d5057529bbf319ecbc61d74",
+   "path": "vae/config.json",
+   "size": 724,
+   "sha256": null
+  },
+  {
+   "repo": "Wan-AI/Wan2.2-I2V-A14B-Diffusers",
+   "rev": "596658fd9ca6b7b71d5057529bbf319ecbc61d74",
+   "path": "vae/diffusion_pytorch_model.safetensors",
+   "size": 507591892,
+   "sha256": "d6e524b3fffede1787a74e81b30976dce5400c4439ba64222168e607ed19e793"
+  },
+  {
+   "repo": "QuantStack/Wan2.2-I2V-A14B-GGUF",
+   "rev": "6c6717459277b9cd1f72579d78a0fd62a79e57dc",
+   "path": "HighNoise/Wan2.2-I2V-A14B-HighNoise-Q4_K_M.gguf",
+   "size": 9651728896,
+   "sha256": "836250abfaa3411694e2c9cf3a0cc18265329d5156d81aa116d5366b0f8f02e7"
+  },
+  {
+   "repo": "QuantStack/Wan2.2-I2V-A14B-GGUF",
+   "rev": "6c6717459277b9cd1f72579d78a0fd62a79e57dc",
+   "path": "LowNoise/Wan2.2-I2V-A14B-LowNoise-Q4_K_M.gguf",
+   "size": 9651728896,
+   "sha256": "e2f98d834af009d035c6b0918268f2eba0aa8a63025ce942277e2384d40b0866"
+  }
+ ]
+}

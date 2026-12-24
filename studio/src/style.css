@@ -1184,6 +1184,12 @@ body {
   }
 }
 @media (max-width: 420px) {
+  .appbar nav button svg {
+    display: none;
+  }
+  .appbar nav button {
+    padding: 6px 7px;
+  }
   .crumb svg,
   .strip button[title="Làm lại"] {
     display: none;
@@ -1223,4 +1229,114 @@ body {
 }
 .n-matte .poster {
   background: #000;
+}
+
+/* Ảnh → Video tab */
+.lv {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+  padding: 20px;
+  min-height: calc(100dvh - var(--head));
+  box-sizing: border-box;
+}
+.lv section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #1a1b1f;
+  min-width: 0;
+}
+.lv h2 {
+  margin: 0;
+  font-size: 15px;
+}
+.lv label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.lv textarea,
+.lv input,
+.lv select {
+  font: inherit;
+  font-size: 13px;
+  color: inherit;
+  background: #121316;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 8px;
+}
+.lv-pair,
+.lv-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.lv .lv-photo {
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 2 / 3;
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+  overflow: hidden;
+  text-align: center;
+}
+.lv-photo img,
+.lv-look,
+.lv video {
+  width: 100%;
+  max-height: 60dvh;
+  object-fit: contain;
+  border-radius: 8px;
+  background: #0e0f11;
+}
+.lv-photo img {
+  height: 85%;
+}
+.lv-go {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 14px;
+  font: inherit;
+  font-weight: 600;
+  font-size: 14px;
+  color: inherit;
+  background: #26282e;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+  text-decoration: none;
+}
+.lv-go.primary,
+.lv-go.on {
+  background: #2b6de0;
+  border-color: #2b6de0;
+}
+.lv-go:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.lv-status,
+.lv-note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.lv-status.bad {
+  color: #ff9c9c;
+}
+@media (max-width: 900px) {
+  .lv {
+    grid-template-columns: 1fr;
+  }
 }

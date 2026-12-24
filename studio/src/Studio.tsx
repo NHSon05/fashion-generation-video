@@ -55,6 +55,7 @@ import {
   Files,
 } from "lucide-react";
 import { TryOn, sampleFromSheet } from "./TryOn";
+import { LookVideo } from "./LookVideo";
 
 const kinds = [
   "video",
@@ -1166,6 +1167,7 @@ export default function Studio() {
             [
               ["flow", "Workflow", Workflow],
               ["video", "Thay đồ", Shirt],
+              ["look", "Ảnh → Video", Clapperboard],
               ["plan", "Kế hoạch", BookOpen],
             ] as const
           ).map(([id, label, I]) => (
@@ -1190,9 +1192,11 @@ export default function Studio() {
               ? "Ngoại tuyến"
               : info?.engine === "comfy"
                 ? "ComfyUI · GPU"
-                : info
-                  ? "CPU · Kiểm tra"
-                  : "API chưa kết nối"}
+                : info?.engine === "fashion"
+                  ? "Qwen → Wan · GPU"
+                  : info
+                    ? "CPU · Kiểm tra"
+                    : "API chưa kết nối"}
           </span>
           {tab === "flow" && (
             <button
@@ -1209,6 +1213,8 @@ export default function Studio() {
       </header>
       {tab === "plan" ? (
         <iframe title="Kế hoạch dự án" className="planFrame" src="/plan.html" />
+      ) : tab === "look" ? (
+        <LookVideo engine={info?.engine} />
       ) : tab === "flow" ? (
         <div className="editor">
           <div className="rail">

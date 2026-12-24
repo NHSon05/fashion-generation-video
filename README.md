@@ -149,6 +149,12 @@ ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8001:127.0.0.1:8000 -p PORT USER
 
 Mở http://127.0.0.1:8001 trên Mac. Kiểm tra nhãn ComfyUI · GPU. Nhãn này cho biết chế độ cấu hình, chưa chứng minh model đã nạp. Tải video và ảnh lên máy thuê qua tunnel. Chọn đúng vùng, nhập mô tả, bấm Chạy trên GPU. Máy trạm chỉ cần trình duyệt và SSH. Chọn input và cấu hình trong UI, kết quả nằm ở cuối bảng điều khiển. Tải MP4 và nhật ký JSON trước khi ngắt hoặc hủy máy. Ngắt SSH không dừng tính phí GPU. Dừng máy bằng bảng điều khiển nhà cung cấp, kiểm tra cả phí volume.
 
+### Ảnh → Video trên Colab A100
+
+Luồng ảnh người mẫu + trang phục → ảnh thử đồ (Qwen-Image-Edit-2511 BF16) → video (Wan2.2 I2V A14B), lấy từ notebook `Fashion-TryOn-Colab-A100`. Mở [notebooks/fashion-colab-a100.ipynb](notebooks/fashion-colab-a100.ipynb) trên Colab với runtime A100 rồi chạy ô 1 → 5. Ô 5 in link Studio qua proxy của Colab: chỉ tài khoản Google đang mở notebook vào được, API vẫn chỉ nghe ở 127.0.0.1. Vào tab **Ảnh → Video**: tải hai ảnh, tạo ảnh thử đồ, duyệt rồi tạo video. Đổi ảnh, prompt thay đồ, seed hoặc số bước sẽ bỏ ảnh đã duyệt.
+
+Phiên mới tải khoảng 88,9 GB model (Qwen 57,7 GB và Wan 31,2 GB), cần khoảng 100 GB đĩa. Trần mặc định 90 phút ở ô 1. Trên Mac, tab này chạy bản mô phỏng CPU (`ai=false`) để kiểm tra luồng.
+
 ## 4. Vận hành và giới hạn
 
 - Chỉ cho một người dùng tin cậy, một tiến trình và một tác vụ đồng thời. Nếu bận, API trả 409. Không đưa dịch vụ này trực tiếp lên Internet. Chưa có auth đa người dùng, hàng đợi bền vững hoặc scheduler tự thuê và tắt GPU.

@@ -225,6 +225,39 @@ class StudioUI(unittest.TestCase):
         self.assertEqual(sent.value.status, 202, sent.value.text())
         self.assertIn("background", page.evaluate("window.__sent"))
 
+    def test_look_to_video_flow(self):
+        page = self.p
+        page.goto(self.url)
+        page.get_by_role("navigation").get_by_text("Ảnh → Video", exact=True).click()
+        photo = subprocess.check_output([
+            "ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=white:s=300x450",
+            "-frames:v", "1", "-c:v", "png", "-f", "image2pipe", "-",
+        ])
+        for label in ("Ảnh người mẫu", "Ảnh trang phục"):
+            page.get_by_label(label, exact=True).set_input_files(
+                {"name": label + ".png", "mimeType": "image/png", "buffer": photo})
+        video_button = page.get_by_role("button", name="Tạo video")
+        expect(video_button).to_be_disabled()
+        page.get_by_role("button", name="Tạo ảnh thử đồ").click()
+        look = page.get_by_role("img", name="Ảnh thử đồ")
+        expect(look).to_be_visible(timeout=20000)
+        expect(page.locator(".lv")).to_contain_text("Mô phỏng CPU")
+        page.get_by_role("button", name="Duyệt ảnh").click()
+        expect(video_button).to_be_enabled()
+        # A new prompt makes the approved look stale.
+        page.get_by_label("Prompt thay đồ").fill("Mặc váy lụa hồng")
+        expect(look).to_have_count(0)
+        expect(video_button).to_be_disabled()
+        page.get_by_role("button", name="Tạo ảnh thử đồ").click()
+        expect(look).to_be_visible(timeout=20000)
+        page.get_by_role("button", name="Duyệt ảnh").click()
+        page.get_by_label("Prompt chuyển động").fill("Xoay vai nhẹ")
+        expect(video_button).to_be_enabled()
+        video_button.click()
+        expect(page.locator(".lv video")).to_be_visible(timeout=30000)
+        link = page.get_by_role("link", name="Tải MP4")
+        self.assertRegex(link.get_attribute("href"), r"^/api/jobs/[0-9a-f]{32}/video$")
+
     def ready(self):
         self.p.goto(self.url)
         self.pick("Tải video", "person.png")

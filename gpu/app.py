@@ -12,13 +12,14 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
+from urllib.parse import urlparse
 
 from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import comfy, media, state
+from . import comfy, fashion, media, state
 from .graph import Graph
 
 @asynccontextmanager
@@ -28,12 +29,15 @@ async def lifespan(_):
 
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+# A private tunnel such as Colab's port proxy (only the notebook owner can open it), never a public one.
+ORIGIN = os.getenv("STUDIO_ORIGIN")
 app.add_middleware(
-    TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"]
+    TrustedHostMiddleware,
+    allowed_hosts=["127.0.0.1", "localhost", "testserver"] + ([urlparse(ORIGIN).hostname] if ORIGIN else []),
 )
 ROOT = Path(os.getenv("STUDIO_DATA", ".local/jobs")).resolve()
 ROOT.mkdir(parents=True, exist_ok=True)
-ENGINE = "comfy" if os.getenv("COMFY_ROOT") else "check"
+ENGINE = "comfy" if os.getenv("COMFY_ROOT") else "fashion" if os.getenv("FASHION_ROOT") else "check"
 pool = ThreadPoolExecutor(max_workers=1)
 slot = threading.BoundedSemaphore(1)
 # shortcut: in-memory lock guards request claims for one API process only; use a DB row lock for several.
@@ -46,6 +50,8 @@ async def local_guard(req, call_next):
     origins = {None, "http://" + req.headers.get("host", "")}
     if ENGINE == "check" and os.getenv("STUDIO_NEXT_DEV") == "1":
         origins.add("http://127.0.0.1:3000")
+    if ORIGIN:
+        origins.add(ORIGIN)
     if req.method != "GET" and (
         req.headers.get("x-studio") != "1" or req.headers.get("origin") not in origins
     ):
@@ -66,8 +72,8 @@ def save(d, data):
     temp.replace(d / "record.json")
 
 
-def fingerprint(g, files):
-    h = hashlib.sha256(g.model_dump_json().encode())
+def fingerprint(text, files):
+    h = hashlib.sha256(text.encode())
     for f in files:
         h.update(b"\0")
         if f is not None:
@@ -149,6 +155,11 @@ def recover():
         verdict = state.on_restart(job["status"])
         if verdict is None:
             continue
+        if job.get("kind") in ("look", "clip"):
+            state.advance(job, "failed", kind="restart",
+                          error="API khởi động lại khi đang chạy model. Bấm chạy lại: Wan tiếp tục từ bước đã lưu.")
+            save(rec.parent, job)
+            continue
         if verdict == "resume" and ENGINE == "comfy" and slot.acquire(False):
             pool.submit(run, job["id"], Graph.model_validate(job["graph"]), job, True)
             continue
@@ -179,9 +190,11 @@ def submit(
 ):
     try:
         g = Graph.model_validate_json(graph).validate_links()
-        claim = x_request_id and ROOT / "requests" / (uuid.UUID(x_request_id).hex + ".json")
+        claim = request_claim(x_request_id)
     except ValueError as exc:
         raise HTTPException(422, str(exc)[:260]) from None
+    if ENGINE == "fashion" and "tryon" in g.nodes:
+        raise HTTPException(422, "Máy này chạy Qwen → Wan (ảnh → video). Dùng tab Ảnh → Video.")
     checked = os.getenv("STUDIO_MODEL")
     if ENGINE == "comfy" and "tryon" in g.nodes and checked and g.settings.model != checked:
         raise HTTPException(422, f"Máy này đã kiểm tra VACE {checked}. Chọn {checked} hoặc khởi động lại với MODEL phù hợp.")
@@ -190,8 +203,24 @@ def submit(
 
 
 def start(g, video, product, matte, background, claim):
+    uploads = [
+        (kind, name, file, mb)
+        for kind, name, file, mb in [
+            ("video", "src", video, 100),
+            ("product", "ref", product, 15),
+            ("matte", "matte", matte, 100),
+            ("background", "bg", background, 15),
+        ]
+        if kind in g.nodes
+    ]
+    return enqueue(claim, g.model_dump_json(), uploads, dict(graph=g.model_dump(mode="json")),
+                   lambda key, job: run(key, g, job))
+
+
+def enqueue(claim, text, uploads, fields, work):
+    """Take the one GPU slot, store uploads and the record, then queue work(key, job)."""
     # A retry with the same request id returns the job it already created.
-    fp = claim and fingerprint(g, [video, product, matte, background])
+    fp = claim and fingerprint(text, [f for *_, f, _ in uploads])
     if claim and claim.is_file():
         known = json.loads(claim.read_text())
         if known["fingerprint"] != fp:
@@ -201,23 +230,10 @@ def start(g, video, product, matte, background, claim):
         raise HTTPException(409, "Máy đang xử lý một tác vụ. Hãy chờ hoàn tất.")
     key = uuid.uuid4().hex
     d = ROOT / key
-    job = dict(
-        id=key,
-        status="queued",
-        created=time.time(),
-        engine=ENGINE,
-        graph=g.model_dump(mode="json"),
-    )
+    job = dict(id=key, status="queued", created=time.time(), engine=ENGINE, **fields)
     try:
         d.mkdir()
-        for kind, name, file, mb in [
-            ("video", "src", video, 100),
-            ("product", "ref", product, 15),
-            ("matte", "matte", matte, 100),
-            ("background", "bg", background, 15),
-        ]:
-            if kind not in g.nodes:
-                continue
+        for kind, name, file, mb in uploads:
             if file is None or not file.size or file.size > mb * 1024**2:
                 raise HTTPException(422, f"Thiếu {kind} hoặc vượt {mb} MiB.")
             with (d / name).open("wb") as dest:
@@ -228,7 +244,7 @@ def start(g, video, product, matte, background, claim):
             temp = claim.with_suffix(".tmp")
             temp.write_text(json.dumps({"fingerprint": fp, "job": key}))
             temp.replace(claim)
-        pool.submit(run, key, g, job)
+        pool.submit(work, key, job)
     except Exception:
         if claim:
             claim.unlink(missing_ok=True)
@@ -236,6 +252,107 @@ def start(g, video, product, matte, background, claim):
         slot.release()
         raise
     return {"id": key}
+
+
+def request_claim(x_request_id):
+    return x_request_id and ROOT / "requests" / (uuid.UUID(x_request_id).hex + ".json")
+
+
+def produce(key, job):
+    """Look (Qwen) or clip (Wan) job. On the CPU engine both are stand-ins with ai=false."""
+    d = ROOT / key
+    t = d / "work"
+    ai = ENGINE == "fashion"
+
+    def report(status, **fields):
+        state.advance(job, status, **fields, seconds=round(time.time() - job["created"], 2))
+        save(d, job)
+
+    try:
+        t.mkdir(exist_ok=True)
+        report("preparing")
+        if job["kind"] == "look":
+            for name in ("person", "garment"):
+                media.still(d / name)
+                (d / name).rename(t / name)
+        else:
+            shutil.copy(ROOT / job["parent"] / "look.png", t / "look.png")
+        report("validated")
+        if ai:
+            report("submitting")
+        if job["kind"] == "look":
+            if ai:
+                fashion.look(t, fashion.Look(**job["look"]), report)
+            else:
+                media.trans("-i", t / "person", "-frames:v", 1, t / "look.png")
+            media.still(t / "look.png")
+            (t / "look.png").replace(d / "look.png")
+        else:
+            cfg = fashion.Clip(**job["clip"])
+            w, h, f, _ = fashion.PROFILES[cfg.profile]
+            if ai:
+                fashion.clip(t, cfg, report)
+            else:
+                media.trans(
+                    "-loop", 1, "-framerate", 16, "-i", t / "look.png", "-vf",
+                    f"scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:white,setsar=1",
+                    "-frames:v", f, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+                    t / "draft.mp4",
+                )
+            if media.mp4(t / "draft.mp4", f) != (w, h):
+                raise ValueError("Video sai kích thước.")
+            (t / "draft.mp4").replace(d / "result.mp4")
+        report("done", ai=ai)
+    except Exception as e:
+        traceback.print_exc()
+        kind, message = state.classify(e)
+        report("failed", error=message, kind=kind)
+    finally:
+        shutil.rmtree(t, ignore_errors=True)
+        slot.release()
+
+
+def fashion_engine():
+    if ENGINE == "comfy":
+        raise HTTPException(422, "Máy này chạy ComfyUI VACE, không có Qwen và Wan2.2.")
+
+
+@app.post("/api/looks", status_code=202)
+def new_look(
+    settings: Annotated[str, Form()],
+    person: Annotated[UploadFile, File()],
+    garment: Annotated[UploadFile, File()],
+    x_request_id: Annotated[str | None, Header()] = None,
+):
+    fashion_engine()
+    try:
+        cfg = fashion.Look.model_validate_json(settings)
+        claim = request_claim(x_request_id)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)[:260]) from None
+    uploads = [("person", "person", person, 20), ("garment", "garment", garment, 20)]
+    with claims:
+        return enqueue(claim, cfg.model_dump_json(), uploads, dict(kind="look", look=cfg.model_dump()), produce)
+
+
+@app.post("/api/looks/{key}/clips", status_code=202)
+def new_clip(
+    key: str,
+    settings: Annotated[str, Form()],
+    x_request_id: Annotated[str | None, Header()] = None,
+):
+    fashion_engine()
+    parent = lookup(key)
+    if parent.get("kind") != "look" or parent["status"] != "done":
+        raise HTTPException(409, "Cần ảnh thử đồ đã tạo xong.")
+    try:
+        cfg = fashion.Clip.model_validate_json(settings)
+        claim = request_claim(x_request_id)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)[:260]) from None
+    with claims:
+        return enqueue(claim, key + cfg.model_dump_json(), [], dict(kind="clip", parent=key, clip=cfg.model_dump()),
+                       produce)
 
 
 def lookup(key):
@@ -253,10 +370,19 @@ def status(key: str):
     return lookup(key)
 
 
+@app.get("/api/jobs/{key}/image")
+def look_image(key: str):
+    job = lookup(key)
+    if job.get("kind") != "look" or job["status"] != "done":
+        raise HTTPException(409, "Chưa có ảnh thử đồ.")
+    return FileResponse(ROOT / key / "look.png", media_type="image/png",
+                        filename="look-" + key[:8] + ".png", content_disposition_type="inline")
+
+
 @app.get("/api/jobs/{key}/video")
 def video(key: str):
     job = lookup(key)
-    if job["status"] != "done":
+    if job["status"] != "done" or job.get("kind") == "look":
         raise HTTPException(409, "Chưa có kết quả.")
     return FileResponse(
         ROOT / key / "result.mp4",

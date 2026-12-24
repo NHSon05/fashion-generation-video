@@ -44,5 +44,38 @@ class NotebookTest(unittest.TestCase):
         self.assertNotIn("/prompt", self.all)
 
 
+
+class FashionNotebookTest(unittest.TestCase):
+    """Studio + Qwen → Wan on Colab A100, opened through Colab's private port proxy."""
+
+    def setUp(self):
+        self.book = json.loads((ROOT / "notebooks/fashion-colab-a100.ipynb").read_text())
+        self.code = ["".join(c["source"]) for c in self.book["cells"] if c["cell_type"] == "code"]
+        self.all = "\n".join(self.code)
+
+    def test_cells_compile_without_outputs(self):
+        self.assertEqual(self.book["metadata"]["colab"]["gpuType"], "A100")
+        for i, src in enumerate(self.code, 1):
+            compile(src, f"cell-{i}", "exec")
+        for c in self.book["cells"]:
+            self.assertEqual(c.get("outputs", []), [])
+
+    def test_cap_first_and_private_proxy_only(self):
+        self.assertRegex(self.code[0], r"CAP_MINUTES = 90\b")
+        self.assertIn("threading.Thread", self.code[0])
+        self.assertIn("runtime.unassign()", self.code[0])
+        self.assertIn("proxyPort(8000)", self.all)
+        self.assertIn("STUDIO_ORIGIN", self.all)
+        self.assertIn('"--host", "127.0.0.1"', self.all)
+        for public in ("ngrok", "cloudflared", "0.0.0.0", "localtunnel"):
+            self.assertNotIn(public, self.all)
+
+    def test_uses_repo_engine(self):
+        self.assertIn('"gpu.fashion", "fetch"', self.all)
+        self.assertIn("FASHION_ROOT", self.all)
+        self.assertIn('info["engine"] == "fashion"', self.all)
+        self.assertIn("SHASUMS256", self.all)
+
+
 if __name__ == "__main__":
     unittest.main()

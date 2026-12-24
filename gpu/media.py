@@ -57,6 +57,15 @@ def trans(*args, raw=False):
         ) from None
 
 
+def still(path):
+    """A photo the look model accepts: PNG, JPEG or WebP, each side ≥ 240 px, ≤ 24 MP."""
+    w, h, v, fmt = probe(path)
+    if v["codec_name"] not in ("png", "mjpeg", "webp") or "mp4" in fmt["format_name"] \
+            or min(w, h) < 240 or w * h > 24_000_000:
+        raise ValueError("Ảnh cần là PNG, JPG hoặc WebP, mỗi cạnh từ 240 px, tối đa 24 MP.")
+    return w, h
+
+
 def mp4(path, n):
     w, h, v, fmt = probe(path)
     if (

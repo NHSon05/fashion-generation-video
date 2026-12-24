@@ -17,8 +17,8 @@ SENT = {"submitting", "rendering"}  # the prompt may already be on the GPU
 
 
 class OutOfMemory(RuntimeError):
-    def __init__(self):
-        super().__init__("GPU thiếu VRAM. Kiểm tra log theo prompt_id.")
+    def __init__(self, message="GPU thiếu VRAM. Kiểm tra log theo prompt_id."):
+        super().__init__(message)
 
 
 class Reconcile(RuntimeError):
