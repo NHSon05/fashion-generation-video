@@ -47,7 +47,8 @@ claims = threading.Lock()
 @app.middleware("http")
 async def local_guard(req, call_next):
     # The local Next dev rewrite changes Host but preserves the browser Origin.
-    origins = {None, "http://" + req.headers.get("host", "")}
+    host = req.headers.get("host", "")
+    origins = {None, "http://" + host, "https://" + host}
     if ENGINE == "check" and os.getenv("STUDIO_NEXT_DEV") == "1":
         origins.add("http://127.0.0.1:3000")
     if ORIGIN:
@@ -308,6 +309,8 @@ def produce(key, job):
         kind, message = state.classify(e)
         report("failed", error=message, kind=kind)
     finally:
+        if (t / "worker.log").exists():  # keep model logs for debugging after the work folder goes
+            (t / "worker.log").replace(d / "worker.log")
         shutil.rmtree(t, ignore_errors=True)
         slot.release()
 

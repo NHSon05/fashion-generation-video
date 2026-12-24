@@ -163,6 +163,20 @@ class FashionApiTest(unittest.TestCase):
             clip = self.wait(r.json()["id"])
         self.assertEqual((clip["status"], clip["ai"]), ("done", True), clip.get("error"))
         self.assertEqual(media.mp4(self.root / clip["id"] / "result.mp4", 49), (320, 480))
+        # Model logs (VRAM peak, timings) outlive the deleted work folder.
+        self.assertIn("Qwen 20 42", (self.root / look["id"] / "worker.log").read_text())
+        self.assertIn("LowNoise 20 / 20", (self.root / clip["id"] / "worker.log").read_text())
+
+    def test_worker_log_kept_when_model_fails(self):
+        models = self.root / "models"
+        models.mkdir()
+        with patch.object(service, "ENGINE", "fashion"), patch.object(fashion, "deps", lambda stage: {}), \
+                patch.object(fashion, "fetch", lambda *a, **k: None), \
+                patch.object(fashion, "QWEN_SRC", "print('nạp model lỗi')\nraise SystemExit(2)"), \
+                patch.dict("os.environ", FASHION_ROOT=str(models), FASHION_PYTHON=sys.executable):
+            job = self.wait(self.look().json()["id"])
+        self.assertEqual((job["status"], job["kind"]), ("failed", "engine"))
+        self.assertIn("nạp model lỗi", (self.root / job["id"] / "worker.log").read_text())
 
     def test_engines_refuse_the_other_flow(self):
         with patch.object(service, "ENGINE", "comfy"):
@@ -185,6 +199,13 @@ class FashionApiTest(unittest.TestCase):
         job = json.loads((self.root / key / "record.json").read_text())
         self.assertEqual((job["status"], job["kind"]), ("failed", "restart"))
         self.assertIn("bước đã lưu", job["error"])
+
+    def test_https_origin_on_same_host(self):
+        # A proxy that keeps Host but serves the page over https sends an https Origin.
+        r = self.client.post("/api/looks", data={"settings": "{}"}, files=self.files(),
+                             headers={"Origin": "https://testserver"})
+        self.assertEqual(r.status_code, 202, r.text)
+        self.wait(r.json()["id"])
 
     def test_proxy_origin_opt_in(self):
         origin = "https://8000-abc.prod.colab.dev"
@@ -234,6 +255,15 @@ class FashionEngineTest(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 fashion.fetch(d, [bad], reserve=0, client=c)
             self.assertFalse((d / "w/other.bin").exists())
+
+    def test_worker_time_limit_frees_the_slot(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            start = time.monotonic()
+            with self.assertRaises(RuntimeError) as err:
+                fashion.worker(Path(tmp), "import time\nprint('start', flush=True)\ntime.sleep(30)", {}, {},
+                               lambda *a, **k: None, python=sys.executable, limit=0.5)
+            self.assertLess(time.monotonic() - start, 10)
+            self.assertIn("quá", str(err.exception))
 
     def test_worker_streams_log_and_detects_oom(self):
         lines = []

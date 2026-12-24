@@ -75,6 +75,7 @@ class FashionNotebookTest(unittest.TestCase):
         self.assertIn("FASHION_ROOT", self.all)
         self.assertIn('info["engine"] == "fashion"', self.all)
         self.assertIn("SHASUMS256", self.all)
+        self.assertIn("worker.log", self.code[5])  # ZIP keeps model logs
 
 
 if __name__ == "__main__":

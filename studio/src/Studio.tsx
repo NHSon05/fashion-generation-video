@@ -812,7 +812,11 @@ export default function Studio() {
     if (standalone) return;
     fetch("/api/info")
       .then((r) => r.json())
-      .then(setInfo)
+      .then((i) => {
+        setInfo(i);
+        // The A100 machine only runs the look → video flow.
+        if (i.engine === "fashion") setTab("look");
+      })
       .catch(() => message("Mất kết nối với Studio API."));
   }, []);
   useEffect(() => {

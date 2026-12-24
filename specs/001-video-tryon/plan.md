@@ -1,5 +1,9 @@
 # Thiết kế MVP
 
+Hướng chính từ 2026-12-24: ảnh người mẫu + trang phục → Qwen-Image-Edit-2511 BF16 tạo ảnh thử đồ → duyệt → Wan2.2 I2V A14B GGUF Q4_K_M tạo video. Chạy trên Colab A100 bằng `notebooks/fashion-colab-a100.ipynb`: FastAPI, Studio và model chung một runtime, mở qua proxy riêng của Colab. Engine nằm ở `gpu/fashion.py`, hai worker ở `gpu/workers/`, model ghim revision và SHA-256 trong `gpu/fashion.json`. Đo thời gian, VRAM và chi phí phiên trước khi đổi profile hoặc model.
+
+Phần dưới là thiết kế VACE ban đầu, giữ làm phương án phụ khi cần giữ chuyển động của video gốc.
+
 Bắt đầu với notebook độc lập trên Colab T4, Wan2.1 VACE 1.3B, 288 × 512, 17 khung ở 16 fps, seed 42, 20 bước. Giảm còn 9 khung nếu thiếu VRAM. Kiểm tra biến dạng tay, quai và vùng ngoài mask trước khi tăng độ dài. Chỉ thuê khi đã biết mục tiêu so sánh.
 
 Dùng React Flow trong trình duyệt, FastAPI và ComfyUI chạy trên cùng GPU host qua SSH tunnel. Bản local kiểm tra FFmpeg và hợp đồng API. Mục tiêu một người dùng, một máy, một job, không cần cơ sở dữ liệu hoặc dịch vụ lưu trữ ngoài. Xem docs/plan.html về các lựa chọn model và chi phí.

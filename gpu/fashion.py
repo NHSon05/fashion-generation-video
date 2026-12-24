@@ -12,6 +12,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Literal
@@ -156,17 +157,25 @@ def deps(stage):
     return env
 
 
-def worker(d, source, cfg, env, report, python=None, cwd=None):
+LIMIT = float(os.getenv("FASHION_LIMIT_MIN", "60")) * 60  # seconds per model run
+
+
+def worker(d, source, cfg, env, report, python=None, cwd=None, limit=None):
     """Run one model script with its inputs as a header; stream its log into the job record."""
     script = d / "worker.py"
     script.write_text("".join(f"{k}={v!r}\n" for k, v in cfg.items()) + source)
     log = d / "worker.log"
     report("rendering", log="Khởi động model")
     last = 0.0
+    started = time.monotonic()
     with log.open("w") as out, subprocess.Popen(
         [python or interpreter(), "-u", str(script)], cwd=cwd or d, env=env or None,
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
     ) as p:
+        # A hung model would hold the only GPU slot until the session cap; stop it instead.
+        limit = limit or LIMIT
+        timer = threading.Timer(limit, p.kill)
+        timer.start()
         for line in p.stdout:
             out.write(line)
             out.flush()
@@ -175,6 +184,9 @@ def worker(d, source, cfg, env, report, python=None, cwd=None):
                 last = time.monotonic()
                 report("rendering", log=line[:200])
         code = p.wait()
+        timer.cancel()
+    if code and time.monotonic() - started >= limit:
+        raise RuntimeError(f"Model chạy quá {limit / 60:.0f} phút nên đã dừng. Tăng FASHION_LIMIT_MIN nếu lượt này cần lâu hơn.")
     if code:
         tail = log.read_text()[-2500:]
         if "out of memory" in tail.lower():

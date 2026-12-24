@@ -1,5 +1,17 @@
 # 001 · Video try-on
 
+## Hướng chính · Ảnh → Video
+
+Là người làm video sản phẩm, tôi muốn đưa ảnh người mẫu và ảnh trang phục vào Studio, duyệt ảnh thử đồ rồi lấy video ngắn của người mẫu mặc đúng trang phục đó.
+
+1. Ảnh PNG, JPG hoặc WebP, cạnh ≥ 240 px, ≤ 24 MP, ≤ 20 MiB. Lỗi đầu vào phân biệt với lỗi model và hết VRAM.
+2. Chỉ tạo video từ ảnh thử đồ đã tạo xong và đã duyệt. Đổi ảnh, prompt thay đồ, seed hoặc số bước bỏ ảnh đã duyệt.
+3. Một job tại một thời điểm, gửi lại cùng `X-Request-Id` không tạo job mới. Trên CPU cả hai bước là bản mô phỏng `ai=false`.
+4. Duyệt ảnh: đúng màu, phom, cổ áo, dây vai, đường may, chất liệu, độ dài; mặt, tóc, tay và tư thế giữ nguyên. Duyệt video: trang phục không đổi theo thời gian, tay không méo, nền không nhấp nháy. Chuyển động do prompt tạo mới, không yêu cầu khớp video gốc.
+5. Studio chỉ mở qua proxy riêng của Colab hoặc localhost, không có cổng công khai.
+
+## Phương án phụ · VACE trên video gốc
+
 Là người làm video sản phẩm, tôi muốn đưa một video người thật cùng ảnh trang phục vào Studio, xác định vùng sửa và lấy MP4. Là người thử model, tôi muốn dùng lại cấu hình, prompt và seed trên máy GPU khác mà không chuyển trọng số qua Mac.
 
 ## Tiêu chí

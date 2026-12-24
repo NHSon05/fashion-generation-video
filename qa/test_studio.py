@@ -258,6 +258,13 @@ class StudioUI(unittest.TestCase):
         link = page.get_by_role("link", name="Tải MP4")
         self.assertRegex(link.get_attribute("href"), r"^/api/jobs/[0-9a-f]{32}/video$")
 
+    def test_fashion_engine_opens_look_tab(self):
+        page = self.p
+        page.route("**/api/info", lambda r: r.fulfill(json={"engine": "fashion", "ffmpeg": True}))
+        page.goto(self.url)
+        expect(page.get_by_role("navigation").get_by_text("Ảnh → Video", exact=True)).to_have_class("active")
+        expect(page.locator(".appbar .badge")).to_contain_text("Qwen → Wan")
+
     def ready(self):
         self.p.goto(self.url)
         self.pick("Tải video", "person.png")

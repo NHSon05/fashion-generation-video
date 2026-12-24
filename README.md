@@ -1,8 +1,8 @@
 # Fashion Video AI · Studio 0.3
 
-Studio một người dùng, gồm trang thay trang phục trên video và trình dựng workflow kéo thả. Dùng cùng cấu hình cho cả hai trang. Tải kết quả qua trình duyệt. Không cần cài model lên Mac.
+Studio một người dùng. **Hướng chính:** tab Ảnh → Video, từ ảnh người mẫu và ảnh trang phục tạo ảnh thử đồ bằng Qwen-Image-Edit-2511, duyệt rồi tạo video bằng Wan2.2 I2V A14B trên Colab A100 ([cách chạy](#ảnh--video-trên-colab-a100)). **Phương án phụ:** thay trang phục trên video gốc bằng VACE và trình dựng workflow kéo thả. Tải kết quả qua trình duyệt. Không cần cài model lên Mac.
 
-[Kiến trúc ban đầu](docs/architecture.md) · [Đặc tả MVP](specs/001-video-tryon/spec.md) · [Cấu hình T4](workflows/t4.studio.json)
+[Kiến trúc ban đầu](docs/architecture.md) · [Đặc tả MVP](specs/001-video-tryon/spec.md) · [Mốc triển khai](specs/001-video-tryon/tasks.md) · [Notebook A100](notebooks/fashion-colab-a100.ipynb)
 
 ## Frontend Next.js
 
