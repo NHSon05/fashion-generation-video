@@ -10,6 +10,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -140,6 +141,13 @@ def interpreter():
 
 
 FETCH_THREADS = 6
+# Finished / total in a model's log: Qwen's sampling bar, a Wan step or WearAct frames.
+# Loading bars carry a title before the percentage, so they do not match.
+STEP = re.compile(r"^\d+%\|.*\| (\d+)/(\d+) \[|(?:WearAct ·|Noise|Phục hồi) (\d+) / (\d+)")
+
+
+def percent(done, total):
+    return min(99, int(done) * 100 // int(total))  # 100 only once the result file is ready
 
 
 def fetch(folder, items, reserve, client=None, report=None):
@@ -177,11 +185,21 @@ def fetch(folder, items, reserve, client=None, report=None):
     need = sum(i["size"] for i in todo)
     if need and shutil.disk_usage(folder).free < need + reserve:
         raise RuntimeError(f"Thiếu đĩa: cần {need / 1e9:.1f} GB cho model.")
+    note = f"Đang tải {need / 1e9:.1f} GB model còn thiếu, chỉ cần tải một lần mỗi phiên"
     if need and report:
-        report("rendering", log=f"Đang tải {need / 1e9:.1f} GB model còn thiếu, chỉ cần tải một lần mỗi phiên")
+        report("rendering", log=note, progress=0)
+    got, told = {}, time.monotonic()
     own = client is None
     client = client or httpx.Client(follow_redirects=True, timeout=httpx.Timeout(150, connect=20))
     lock = threading.Lock()
+
+    def tell(path, size):
+        nonlocal told
+        with lock:
+            got[path] = size
+            if report and time.monotonic() - told >= 1:
+                told = time.monotonic()
+                report("rendering", log=note, progress=percent(sum(got.values()), need))
 
     def one(i):
         target = folder / i["path"]
@@ -201,9 +219,12 @@ def fetch(folder, items, reserve, client=None, report=None):
                     if resumed and not r.headers.get("content-range", "").startswith(f"bytes {pos}-"):
                         tmp.unlink(missing_ok=True)
                         raise OSError("Range không khớp")
+                    pos = pos if resumed else 0
                     with tmp.open("ab" if resumed else "wb") as f:
                         for chunk in r.iter_bytes(4 * 1024**2):
                             f.write(chunk)
+                            pos += len(chunk)
+                            tell(i["path"], pos)
                 if not valid(tmp, i):
                     tmp.unlink()
                     raise OSError("Kích thước hoặc SHA-256 không khớp")
@@ -261,8 +282,8 @@ def worker(d, source, cfg, env, report, python=None, cwd=None, limit=None):
     script = d / "worker.py"
     script.write_text("".join(f"{k}={v!r}\n" for k, v in cfg.items()) + source)
     log = d / "worker.log"
-    report("rendering", log="Khởi động model")
-    last = 0.0
+    report("rendering", log="Khởi động model", progress=None)
+    last, progress = 0.0, None
     started = time.monotonic()
     with log.open("w") as out, subprocess.Popen(
         [python or interpreter(), "-u", str(script)], cwd=cwd or d, env=env or None,
@@ -276,9 +297,11 @@ def worker(d, source, cfg, env, report, python=None, cwd=None, limit=None):
             out.write(line)
             out.flush()
             line = line.strip()
+            if step := STEP.search(line):
+                progress = percent(*filter(None, step.groups()))
             if line and time.monotonic() - last >= 1:
                 last = time.monotonic()
-                report("rendering", log=line[:200])
+                report("rendering", log=line[:200], progress=progress)
         code = p.wait()
         timer.cancel()
     if code and time.monotonic() - started >= limit:

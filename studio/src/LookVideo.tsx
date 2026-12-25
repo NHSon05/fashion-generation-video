@@ -11,8 +11,10 @@ export type Job = {
   error?: string;
   log?: string;
   seconds?: number;
+  progress?: number | null; // percent of the current phase, when the engine knows it
 };
 export const words: Record<string, string> = {
+  restoring: "Đang mở lại",
   sending: "Đang tải lên",
   queued: "Đang đợi",
   preparing: "Kiểm tra ảnh",
@@ -27,7 +29,13 @@ const profiles = {
   "3s": "3s · 320 × 480 · 49 khung",
   "3s_HQ": "3s_HQ · 480 × 720 · 49 khung",
 };
-export const ended = (j: Job | null) => !j || ["done", "failed"].includes(j.status);
+// A job from before a reload. Its real status comes with the first poll.
+export const restored = (id?: string | null): Job | null =>
+  id ? { id, status: "restoring" } : null;
+export const running = (j: Job | null) =>
+  !ended(j) && j!.status !== "restoring";
+export const ended = (j: Job | null) =>
+  !j || ["done", "failed"].includes(j.status);
 
 export async function post(
   url: string,
@@ -75,7 +83,11 @@ export function usePoll(
         const r = await fetch("/api/jobs/" + job.id);
         if (stop) return;
         if (r.status === 404)
-          return set({ ...job, status: "failed", error: "Máy chủ không còn tác vụ này." });
+          return set({
+            ...job,
+            status: "failed",
+            error: "Máy chủ không còn tác vụ này.",
+          });
         if (!r.ok) throw Error();
         const j = await r.json();
         if (stop) return;
@@ -145,25 +157,56 @@ export function Photo({
   );
 }
 
-export function Status({ job }: { job: Job | null }) {
-  if (!job) return null;
+export function Progress({ job }: { job: Job | null }) {
+  if (!job || ended(job)) return null;
+  // Without a value the native bar shows "working, length unknown".
+  const p = job.progress ?? undefined;
   return (
-    <p
-      className={"lv-status" + (job.status === "failed" ? " bad" : "")}
-      role="status"
-    >
-      {words[job.status] || job.status}
-      {job.seconds ? ` · ${Math.round(job.seconds)} s` : ""}
-      {job.status === "failed"
-        ? " · " + job.error
-        : job.log && !ended(job)
-          ? " · " + job.log
-          : ""}
-    </p>
+    <div className="progress">
+      <progress aria-label="Tiến trình" max={100} value={p} />
+      <span>{p === undefined ? "…" : p + "%"}</span>
+    </div>
   );
 }
 
-export function LookVideo({ engine }: { engine?: string }) {
+export function Status({ job }: { job: Job | null }) {
+  if (!job) return null;
+  return (
+    <>
+      <Progress job={job} />
+      <p
+        className={"lv-status" + (job.status === "failed" ? " bad" : "")}
+        role="status"
+      >
+        {words[job.status] || job.status}
+        {job.seconds ? ` · ${Math.round(job.seconds)} s` : ""}
+        {job.status === "failed"
+          ? " · " + job.error
+          : job.log && !ended(job)
+            ? " · " + job.log
+            : ""}
+      </p>
+    </>
+  );
+}
+
+const KEY = "fashion.look";
+function savedLook(): { look?: string; clip?: string; approved?: boolean } {
+  try {
+    return JSON.parse(localStorage.getItem(KEY) || "{}");
+  } catch {
+    return {};
+  }
+}
+
+export function LookVideo({
+  engine,
+  onBusy,
+}: {
+  engine?: string;
+  onBusy: (busy: boolean) => void;
+}) {
+  const [was] = useState(savedLook);
   const [person, setPerson] = useState<File>(),
     [garment, setGarment] = useState<File>();
   const [edit, setEdit] = useState(""),
@@ -171,13 +214,24 @@ export function LookVideo({ engine }: { engine?: string }) {
     [steps, setSteps] = useState(30);
   const [motion, setMotion] = useState(""),
     [profile, setProfile] = useState<keyof typeof profiles>("test");
-  const [look, setLook] = useState<Job | null>(null),
-    [approved, approve] = useState(false),
-    [clip, setClip] = useState<Job | null>(null),
+  const [look, setLook] = useState(() => restored(was.look)),
+    [approved, approve] = useState(!!was.approved),
+    [clip, setClip] = useState(() => restored(was.clip)),
     [msg, message] = useState("");
   usePoll(look, setLook, message);
   usePoll(clip, setClip, message);
   const busy = !ended(look) || !ended(clip);
+  const live = running(look) || running(clip);
+  useEffect(() => onBusy(live), [live]);
+  // The job ids survive a reload, so a paid GPU run is not lost.
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        KEY,
+        JSON.stringify({ look: look?.id, clip: clip?.id, approved }),
+      );
+    } catch {}
+  }, [look?.id, clip?.id, approved]);
   // Any change to what the look is made from makes the current look stale.
   const stale = () => {
     setLook(null);

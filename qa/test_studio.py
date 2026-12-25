@@ -318,7 +318,7 @@ class StudioUI(unittest.TestCase):
 
         text = "Người ở ảnh 1 và ảnh 2 đi dạo trên bãi biển ảnh 3"
         prompt.fill(text)
-        page.get_by_label("Thời lượng").select_option("2")
+        page.locator(".editor").get_by_label("Thời lượng").select_option("2")
         page.get_by_label("FPS").select_option("24")
         run.click()  # one click goes all the way to the video
         video = page.locator(".n-tryon .output video")
@@ -332,14 +332,14 @@ class StudioUI(unittest.TestCase):
         first = video.get_attribute("src")
 
         # Only the motion changes: a new clip from the same picture.
-        page.get_by_label("Chuyển động").fill("Vẫy tay")
+        page.locator(".editor").get_by_label("Chuyển động").fill("Vẫy tay")
         expect(page.locator(".n-tryon")).to_contain_text("của cấu hình trước")
         run.click()
         expect(video).not_to_have_attribute("src", first, timeout=30000)
         sent = page.evaluate("window.__sent")
         self.assertEqual(len(sent), 3)
         self.assertIn("/clips", sent[2][0])
-        page.get_by_label("Chuyển động").fill("")
+        page.locator(".editor").get_by_label("Chuyển động").fill("")
 
         # A correction stops for approval, and the earlier version stays reachable.
         kept = video.get_attribute("src")
@@ -435,7 +435,7 @@ class StudioUI(unittest.TestCase):
         approve.click(timeout=15000)
         expect(self.p.locator(".n-tryon .output video")).to_be_visible(timeout=8000)
         self.assertEqual((len(clips), len(set(clips))), (4, 1))
-        self.p.get_by_label("Chuyển động").fill("Vẫy tay")
+        self.p.locator(".editor").get_by_label("Chuyển động").fill("Vẫy tay")
         self.p.get_by_title("Ctrl / Cmd + Enter").click()
         expect(self.p.locator(".n-tryon .output video")).to_be_visible(timeout=8000)
         self.assertEqual((len(clips), len(set(clips))), (5, 2))  # new settings are a new clip
@@ -462,7 +462,7 @@ class StudioUI(unittest.TestCase):
         page.get_by_role("button", name="Tạo ảnh thử đồ").click()
         look = page.get_by_role("img", name="Ảnh thử đồ")
         expect(look).to_be_visible(timeout=20000)
-        expect(page.locator(".lv")).to_contain_text("Mô phỏng CPU")
+        expect(page.locator(".lv:visible")).to_contain_text("Mô phỏng CPU")
         page.get_by_role("button", name="Duyệt ảnh").click()
         expect(video_button).to_be_enabled()
         # A new prompt makes the approved look stale.
@@ -475,7 +475,7 @@ class StudioUI(unittest.TestCase):
         page.get_by_label("Prompt chuyển động").fill("Xoay vai nhẹ")
         expect(video_button).to_be_enabled()
         video_button.click()
-        expect(page.locator(".lv video")).to_be_visible(timeout=30000)
+        expect(page.locator(".lv:visible video")).to_be_visible(timeout=30000)
         link = page.get_by_role("link", name="Tải MP4")
         self.assertRegex(link.get_attribute("href"), r"^/api/jobs/[0-9a-f]{32}/video$")
 
@@ -484,7 +484,7 @@ class StudioUI(unittest.TestCase):
         page.goto(self.url)
         nav = page.get_by_role("navigation")
         nav.get_by_text("Thay đồ", exact=True).click()
-        go = page.locator(".lv").get_by_role("button", name="Thay đồ", exact=True)
+        go = page.locator(".lv:visible").get_by_role("button", name="Thay đồ", exact=True)
         go.click()
         expect(page.get_by_role("alert").filter(has_text="Chọn video")).to_be_visible()
         with tempfile.TemporaryDirectory() as tmp:
@@ -508,6 +508,39 @@ class StudioUI(unittest.TestCase):
         page.reload()  # a finished run is still there after a reload
         nav.get_by_text("Thay đồ", exact=True).click()
         expect(link).to_have_attribute("href", href)
+
+    def test_jobs_go_on_in_the_background(self):
+        page, key = self.p, "a" * 32
+        record = {"id": key, "status": "rendering", "log": "Qwen", "progress": 42}
+        page.route("**/api/looks", lambda r: r.fulfill(status=202, json={"id": key}))
+        page.route(f"**/api/jobs/{key}", lambda r: r.fulfill(json=record))
+        page.route(f"**/api/jobs/{key}/image", lambda r: r.fulfill(status=404))
+        page.goto(self.url)
+        nav = page.get_by_role("navigation")
+        tab = lambda name: nav.get_by_role("button", name=name)
+        tab("Ảnh → Video").click()
+        photo = subprocess.check_output([
+            "ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=white:s=300x450",
+            "-frames:v", "1", "-c:v", "png", "-f", "image2pipe", "-"])
+        for label in ("Ảnh người mẫu", "Ảnh trang phục"):
+            page.get_by_label(label, exact=True).set_input_files(
+                {"name": label + ".png", "mimeType": "image/png", "buffer": photo})
+        page.get_by_role("button", name="Tạo ảnh thử đồ").click()
+        bar = page.get_by_role("progressbar", name="Tiến trình")
+        expect(bar).to_have_attribute("value", "42")
+        expect(page.locator(".progress:visible")).to_contain_text("42%")
+        tab("Kế hoạch").click()
+        expect(nav.get_by_role("img", name="Đang chạy")).to_be_visible()
+        tab("Ảnh → Video").click()  # progress and picked files are still there
+        expect(bar).to_be_visible()
+        expect(page.get_by_alt_text("Ảnh người mẫu đã chọn")).to_be_visible()
+        page.reload()  # and progress survives a reload
+        expect(nav.get_by_role("img", name="Đang chạy")).to_be_visible()
+        record.update(status="done", ai=True)
+        expect(nav.get_by_role("img", name="Có kết quả mới")).to_be_visible()
+        tab("Ảnh → Video").click()
+        expect(nav.get_by_role("img")).to_have_count(0)
+        expect(page.get_by_role("button", name="Duyệt ảnh")).to_be_visible()
 
     def test_home_opens_workflow(self):
         page = self.p

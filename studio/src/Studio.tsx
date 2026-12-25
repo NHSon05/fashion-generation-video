@@ -55,7 +55,7 @@ import {
 } from "lucide-react";
 import { TryOn, sampleFromSheet } from "./TryOn";
 import { SwapVideo } from "./SwapVideo";
-import { LookVideo, ended, post, usePoll, words, type Job } from "./LookVideo";
+import { LookVideo, Progress, ended, post, usePoll, words, type Job } from "./LookVideo";
 
 const kinds = [
   "video",
@@ -419,6 +419,7 @@ type Tools = {
   run: () => void;
   runLabel: string;
   locked: boolean;
+  step: Job | null; // the running picture or video job
 };
 const titles: Record<Kind, string> = {
   video: "Load Video",
@@ -846,12 +847,18 @@ function Block({ id, data, selected }: NodeProps) {
                   alt="Ảnh ghép"
                   src={`/api/jobs/${photo.id}/image`}
                 />
-                {status && <div className="over">{status}</div>}
+                {status && (
+                  <div className="over">
+                    {status}
+                    <Progress job={t.step} />
+                  </div>
+                )}
               </>
             ) : (
               <div className="placeholder">
                 <Clapperboard size={40} />
                 {status || "Chưa có kết quả"}
+                <Progress job={t.step} />
                 <small>
                   {standalone ? "Bản mẫu ngoại tuyến" : "MP4 · Không âm thanh"}
                 </small>
@@ -1386,6 +1393,19 @@ export default function Studio() {
   usePoll(look, (look) => setLast({ look }), message);
   usePoll(shot, (shot) => setLast({ shot }), message);
   const wanBusy = !ended(look) || !ended(shot);
+  // Tabs with work in the background: "run" while it runs, "done" until the tab is opened.
+  const [marks, setMarks] = useState<Record<string, "run" | "done" | "">>({});
+  const tabNow = useRef(tab);
+  tabNow.current = tab;
+  const mark = (id: string, live: boolean) =>
+    setMarks((m) =>
+      live
+        ? { ...m, [id]: "run" }
+        : m[id] === "run"
+          ? { ...m, [id]: tabNow.current === id ? "" : "done" }
+          : m,
+    );
+  useEffect(() => mark("flow", wanBusy), [wanBusy]);
   const linked = (id: string) =>
     edges.some(
       (e) =>
@@ -1613,6 +1633,7 @@ export default function Studio() {
     run: go,
     runLabel,
     locked,
+    step: wan ? step : null,
   });
   const hides = (id: string) =>
     (has("tryon") && inCard.includes(id)) ||
@@ -1716,12 +1737,20 @@ export default function Studio() {
               className={tab === id ? "active" : ""}
               onClick={() => {
                 setTab(id);
+                setMarks((m) => (m[id] === "done" ? { ...m, [id]: "" } : m));
                 setPanel("");
                 message("");
               }}
             >
               <I size={16} />
               {label}
+              {marks[id] && (
+                <i
+                  role="img"
+                  className={"mark-" + marks[id]}
+                  aria-label={marks[id] === "run" ? "Đang chạy" : "Có kết quả mới"}
+                />
+              )}
             </button>
           ))}
         </nav>
@@ -1751,13 +1780,16 @@ export default function Studio() {
           )}
         </div>
       </header>
+      {/* Hidden, not removed: uploads, picked files and progress go on in the background. */}
+      <div hidden={tab !== "swap"}>
+        <SwapVideo engine={info?.engine} onBusy={(live) => mark("swap", live)} />
+      </div>
+      <div hidden={tab !== "look"}>
+        <LookVideo engine={info?.engine} onBusy={(live) => mark("look", live)} />
+      </div>
       {tab === "plan" ? (
         <iframe title="Kế hoạch dự án" className="planFrame" src="/plan.html" />
-      ) : tab === "swap" ? (
-        <SwapVideo engine={info?.engine} />
-      ) : tab === "look" ? (
-        <LookVideo engine={info?.engine} />
-      ) : tab === "flow" ? (
+      ) : tab === "swap" || tab === "look" ? null : tab === "flow" ? (
         <div className="editor">
           <div className="rail">
             {(
