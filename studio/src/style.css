@@ -1297,6 +1297,32 @@ label.placeholder:hover {
   border-radius: 50%;
 }
 
+.progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.progress progress {
+  flex: 1;
+  min-width: 0;
+  height: 10px;
+  accent-color: #7db2ff; /* light enough for the browser to draw a dark track */
+  color-scheme: dark;
+}
+.mark-run,
+.mark-done {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #f0b64c;
+}
+.mark-done {
+  background: #69d7ac;
+}
+
 /* Ảnh → Video tab */
 .lv {
   display: grid;

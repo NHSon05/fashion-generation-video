@@ -1,5 +1,6 @@
 import json
 import re
+import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -92,8 +93,17 @@ class FashionNotebookTest(unittest.TestCase):
             wait = poll
 
         git = SimpleNamespace(Popen=Api, STDOUT=None, check_output=lambda *a, **k: "new\n")
-        env = dict(subprocess=git, APP="", PY="", DATA="", ENGINE_ENV={}, origin="", open=lambda *a: None)
+        data = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (data / "a").mkdir()
+        record = data / "a/record.json"
+        env = dict(subprocess=git, APP="", PY="", DATA=data, ENGINE_ENV={}, origin="", json=json,
+                   open=lambda *a: None)
         old = env["api"] = Api()  # running since before this check existed
+        record.write_text('{"status": "rendering"}')
+        with self.assertRaisesRegex(AssertionError, "tác vụ đang chạy"):
+            exec(block, env)
+        self.assertIsNone(old.code)  # the running job is not killed
+        record.write_text('{"status": "done"}')
         exec(block, env)
         exec(block, env)  # same code: a running job is left alone
         self.assertEqual((len(started), old.code, env["api"].code), (2, 0, None))

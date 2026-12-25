@@ -373,11 +373,12 @@ class FashionEngineTest(unittest.TestCase):
             (d / "w").mkdir()
             (d / "w/model.bin.partial").write_bytes(data[:1500])
             told = []
-            fashion.fetch(d, [item], reserve=0, client=c, report=lambda status, log: told.append(log))
-            self.assertIn("Đang tải", told[0])
+            fashion.fetch(d, [item], reserve=0, client=c, report=lambda status, **k: told.append(k))
+            self.assertIn("Đang tải", told[0]["log"])
+            self.assertEqual(told[0]["progress"], 0)
             self.assertEqual((d / "w/model.bin").read_bytes(), data)
             self.assertEqual(seen, ["bytes=1500-"])
-            fashion.fetch(d, [item], reserve=0, client=c, report=lambda *a, **k: told.append(a))  # cached
+            fashion.fetch(d, [item], reserve=0, client=c, report=lambda *a, **k: told.append(k))  # cached
             self.assertEqual((len(seen), len(told)), (1, 1))
             with patch.object(fashion.hashlib, "file_digest", side_effect=AssertionError("re-hashed")):
                 fashion.fetch(d, [item], reserve=0, client=c)  # unchanged file: no 57 GB re-hash per job
@@ -409,6 +410,20 @@ class FashionEngineTest(unittest.TestCase):
             fashion.fetch(d, items, reserve=0, client=c)
             self.assertEqual({k: (d / k).read_bytes() for k in blobs}, blobs)
             self.assertEqual(len(json.loads((d / ".sha256-ok.json").read_text())), 2)
+
+    def test_progress_from_model_logs(self):
+        for line, want in [
+            ("3%|▎         | 1/30 [00:05<02:30,  5.19s/it]", 3), ("100%|██| 30/30 [02:30<00:00]", 99),
+            ("41 s | HighNoise 3 / 14 std 0.98 | peak VRAM 20.1 GiB", 21), ("9 s | Phục hồi 7 / 14", 50),
+            ("WearAct · 13 / 72 khung", 18), ("Loading checkpoint shards:  50%|██ | 2/4 [00:01<00:01]", None),
+            ("Loading pipeline components...:  40%|██ | 2/5 [00:01<00:01]", None), ("UMT5 ready", None),
+        ]:
+            step = fashion.STEP.search(line)
+            self.assertEqual(step and fashion.percent(*filter(None, step.groups())), want, line)
+        seen = []
+        with tempfile.TemporaryDirectory() as tmp, patch.dict("os.environ", FASHION_PYTHON=sys.executable):
+            fashion.worker(Path(tmp), "print('WearAct · 5 / 20 khung')", {}, {}, lambda s, **k: seen.append(k["progress"]))
+        self.assertEqual(seen, [None, 25])  # a new model starts without the download's percentage
 
     def test_worker_time_limit_frees_the_slot(self):
         with tempfile.TemporaryDirectory() as tmp:

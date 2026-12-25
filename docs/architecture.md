@@ -54,7 +54,7 @@ Bố cục, prompt, cấu hình và mã tác vụ gần nhất có thể còn tr
 | --- | --- |
 | `GET /api/info` | Trả `engine` và tình trạng tìm thấy ffmpeg, ffprobe. Nhãn comfy chỉ cho biết cấu hình |
 | `POST /api/jobs` | Header `X-Studio: 1`, multipart gồm `graph` dạng chuỗi JSON, `video`, `product` nếu thay đồ, `matte` nếu dùng mask video, `background` nếu nối node Ảnh nền (ghép cạnh ảnh trang phục thành một ảnh tham chiếu vì VACE chỉ đọc một ảnh; chỉ có tác dụng trong vùng mask, prompt mô tả vai trò của ảnh). Header `X-Request-Id` (UUID, tùy chọn): gửi lại cùng mã và cùng nội dung trả lại job cũ, khác nội dung trả 409. 202 trả `id` |
-| `GET /api/jobs/{id}` | Giao diện đọc trạng thái khoảng 1,8 giây/lần. 404 nếu không có bản ghi |
+| `GET /api/jobs/{id}` | Giao diện đọc trạng thái khoảng 1,8 giây/lần. `progress` (0–99 hoặc null) là % của bước đang chạy trên engine `fashion`. 404 nếu không có bản ghi |
 | `GET /api/jobs/{id}/video` | 200 trả MP4 khi hoàn tất, 409 khi chưa có kết quả hoặc job là ảnh thử đồ |
 | `POST /api/looks` | Header `X-Studio: 1`, `X-Request-Id` như trên. Multipart theo một trong hai dạng: 1–6 `images` với `settings` (JSON: `prompt` bắt buộc, `seed`, `steps` 20/30/40), "ảnh N" trong prompt là ảnh thứ N gửi lên; hoặc `person` và `garment` với `settings` (JSON: `edit` thay chỉ dẫn thử đồ có sẵn, `seed`, `steps`). Ảnh PNG, JPG, WebP, cạnh ≥ 240 px, ≤ 24 MP, ≤ 20 MiB. 202 trả `id` của job `kind=look`. Máy ComfyUI trả 422 |
 | `POST /api/looks/{id}/edits` | Sửa một ảnh `look` đã xong bằng `settings` (JSON: `prompt`, `seed`, `steps`). Qwen chỉ đọc ảnh ghép đó, không đọc lại ảnh gốc. 202 trả job `kind=look` mới, ảnh cũ giữ nguyên |

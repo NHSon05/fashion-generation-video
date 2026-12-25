@@ -73,6 +73,10 @@ Tab **Thay đồ**: tải video người mẫu (MP4 hoặc MOV) và ảnh áo, q
 - **Chạy thật:** cần engine A100 ở [notebook Colab](notebooks/fashion-colab-a100.ipynb). Đặt `MODE = "swap"` ở ô 1 để chỉ tải 24,2 GB. Trên Mac, tab này chỉ mô phỏng: trả lại video gốc đã cắt (`ai=false`).
 - **Chưa kiểm chứng:** thời gian, VRAM và chất lượng trên A100. Benchmark của WearAct chỉ thử 1 ảnh trang phục mỗi lần, nên áo + quần cùng lúc có thể kém ổn định hơn.
 
+## Tiến trình và chạy ngầm
+
+Tác vụ chạy trên máy chủ, nên đổi tab hoặc tải lại trang không làm nó dừng. Chấm vàng cạnh tên tab là đang chạy, chấm xanh là có kết quả mới. Thanh tiến trình hiện % thật của bước đang làm (tải model, rồi các bước hoặc khung hình của model). Lúc nạp model và hoàn thiện video không có số liệu, nên thanh chỉ báo đang chạy. Giữ tab notebook Colab mở: khi Colab ngắt phiên, tác vụ dừng thật.
+
 ## Tab VACE
 
 - Kéo thả ảnh PNG, JPG, WebP hoặc MP4 vào ô đầu tiên, hay dán URL HTTPS rồi nhấn Enter. Trình duyệt chỉ lấy tệp từ nguồn hỗ trợ CORS. Tối đa 15 MiB mỗi ảnh và 100 MiB mỗi MP4.

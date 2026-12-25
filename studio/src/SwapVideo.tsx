@@ -1,8 +1,16 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Clapperboard, Download, Play, Shirt, X } from "lucide-react";
-import { Photo, Status, ended, post, usePoll, type Job } from "./LookVideo";
+import {
+  Photo,
+  Status,
+  ended,
+  post,
+  restored,
+  running,
+  usePoll,
+} from "./LookVideo";
 
 // Model video + garments → the same video in the new clothes (WearAct on the A100 engine).
 const parts = {
@@ -13,26 +21,33 @@ const parts = {
 type Part = keyof typeof parts;
 
 const KEY = "fashion.swap";
-function savedJob(): Job | null {
+function savedJob() {
   try {
-    const id = localStorage.getItem(KEY);
-    return id ? { id, status: "queued" } : null;
+    return restored(localStorage.getItem(KEY));
   } catch {
     return null;
   }
 }
 
-export function SwapVideo({ engine }: { engine?: string }) {
+export function SwapVideo({
+  engine,
+  onBusy,
+}: {
+  engine?: string;
+  onBusy: (busy: boolean) => void;
+}) {
   const [video, setVideo] = useState<File>(),
     [garments, setGarments] = useState<Partial<Record<Part, File>>>({}),
     [note, setNote] = useState(""),
     [seconds, setSeconds] = useState(5),
     [seed, setSeed] = useState(42);
-  // The job id survives a reload or a tab switch, so a paid GPU run is not lost.
+  // The job id survives a reload, so a paid GPU run is not lost.
   const [job, setJob] = useState(savedJob),
     [msg, message] = useState("");
   usePoll(job, setJob, message);
   const busy = !ended(job);
+  const live = running(job);
+  useEffect(() => onBusy(live), [live]);
 
   function pick(part: Part, f?: File) {
     if (!f) return;
@@ -98,7 +113,9 @@ export function SwapVideo({ engine }: { engine?: string }) {
                 <button
                   className="lv-go"
                   aria-label={"Bỏ ảnh " + parts[part]}
-                  onClick={() => setGarments({ ...garments, [part]: undefined })}
+                  onClick={() =>
+                    setGarments({ ...garments, [part]: undefined })
+                  }
                 >
                   <X size={14} />
                   Bỏ ảnh
@@ -160,7 +177,12 @@ export function SwapVideo({ engine }: { engine?: string }) {
         <Status job={job} />
         {job?.status === "done" && (
           <>
-            <video src={`/api/jobs/${job.id}/video`} controls loop playsInline />
+            <video
+              src={`/api/jobs/${job.id}/video`}
+              controls
+              loop
+              playsInline
+            />
             <p className="lv-note">
               {job.ai
                 ? "WearAct-480p"
@@ -178,7 +200,9 @@ export function SwapVideo({ engine }: { engine?: string }) {
           </p>
         )}
         {engine === "comfy" && (
-          <p className="lv-note">Máy này chạy VACE. Dùng tab VACE để thay đồ.</p>
+          <p className="lv-note">
+            Máy này chạy VACE. Dùng tab VACE để thay đồ.
+          </p>
         )}
         <p className="lv-note">
           Model WearAct có giấy phép CC BY-NC-ND 4.0: không dùng kết quả cho mục
