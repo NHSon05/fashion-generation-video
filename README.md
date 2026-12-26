@@ -69,6 +69,7 @@ Trong **Workflow**, đổi ô chế độ dưới khung nhập từ **Tạo vide
 
 - **Giấy phép:** [WearAct-480p](https://github.com/TaobaoTmall-AlgorithmProducts/wearact) là CC BY-NC-ND 4.0, **không dùng cho mục đích thương mại**. Repo này không chứa mã của họ: máy GPU tự tải ở commit ghim và chạy nguyên bản.
 - **Chạy thật:** cần engine A100 ở [notebook Colab](notebooks/fashion-colab-a100.ipynb). Đặt `MODE = "swap"` ở ô 1 để chỉ tải 24,2 GB. Trên Mac, chế độ này chỉ mô phỏng: trả lại video gốc đã cắt (`ai=false`).
+- **Giữ model trong GPU:** lần đầu phải nạp WearAct vào GPU, các lần thay đồ sau dùng lại ngay. Chuyển sang Tạo video, gặp lỗi hoặc tắt API thì model được gỡ ra.
 - **Chưa kiểm chứng:** thời gian, VRAM và chất lượng trên A100. Benchmark của WearAct chỉ thử 1 ảnh trang phục mỗi lần, nên áo + quần cùng lúc có thể kém ổn định hơn.
 
 ## Tiến trình và chạy ngầm
