@@ -167,6 +167,23 @@ Luồng ảnh người mẫu + trang phục → ảnh thử đồ (Qwen-Image-Ed
 
 Phiên mới với `MODE = "look"` tải khoảng 88,9 GB model (Qwen 57,7 GB và Wan 31,2 GB), cần khoảng 100 GB đĩa. `MODE = "all"` thêm WearAct, tổng 113,1 GB và cần khoảng 125 GB đĩa. Trần mặc định 90 phút ở ô 1. Trên Mac, tab này chạy bản mô phỏng CPU (`ai=false`) để kiểm tra luồng.
 
+### Thay đồ, Workflow và Ảnh → Video trên GPU thuê (Vast.ai)
+
+Cách chính vẫn là Colab ở trên. Script này chưa chạy thử trên máy Vast thật.
+
+1. Thêm SSH key vào tài khoản Vast **trước** khi thuê. Chọn On-demand, verified, **A100 PCIE 80 GB**, RAM từ 56 GB, ổ đĩa 150 GB, template PyTorch (CUDA).
+2. Lấy IP và cổng SSH của máy, rồi chạy trên Mac:
+
+```sh
+make gpu-up GPU=root@IP SSH_PORT=PORT MODE=all      # cài, tải model, mở API; đứt mạng thì chạy lại để tải tiếp
+make gpu-tunnel GPU=root@IP SSH_PORT=PORT           # mở http://127.0.0.1:8001, giữ cửa sổ này
+make gpu-down GPU=root@IP SSH_PORT=PORT             # tải kết quả về .local/gpu-results rồi tắt API
+```
+
+3. **Bấm Destroy trên trang Vast khi xong.** `gpu-down` và ngắt SSH không dừng tính tiền. Khác với notebook Colab, ở đây không có trần thời gian tự tắt máy.
+
+`MODE` giống notebook: `all` (113,1 GB), `look` (88,9 GB), `swap` (24,2 GB, chỉ Thay đồ). `gpu-up` và `gpu-down` từ chối khi còn tác vụ đang chạy. Ngắt tunnel không dừng tác vụ.
+
 ## 4. Vận hành và giới hạn
 
 - Chỉ cho một người dùng tin cậy, một tiến trình và một tác vụ đồng thời. Nếu bận, API trả 409. Không đưa dịch vụ này trực tiếp lên Internet. Chưa có auth đa người dùng, hàng đợi bền vững hoặc scheduler tự thuê và tắt GPU.

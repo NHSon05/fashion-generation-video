@@ -18,13 +18,15 @@ def read(path):
         return bg
 
 
+# With enough VRAM, load straight to the GPU: the 57.7 GB of weights then need not fit in RAM first.
+roomy = torch.cuda.mem_get_info()[0] >= 66 * 2**30
 pipe = QwenImageEditPlusPipeline.from_pretrained(
-    MODEL, torch_dtype=torch.bfloat16, use_safetensors=True, local_files_only=True, low_cpu_mem_usage=True
+    MODEL, torch_dtype=torch.bfloat16, use_safetensors=True, local_files_only=True, low_cpu_mem_usage=True,
+    device_map="cuda" if roomy else None,
 )
 if not getattr(pipe.transformer.config, "zero_cond_t", False):
     raise RuntimeError("Transformer không hỗ trợ cấu hình zero_cond_t của 2511.")
-if torch.cuda.mem_get_info()[0] >= 66 * 2**30:
-    pipe.to("cuda")
+if roomy:
     print("Qwen · BF16 · toàn bộ trên GPU", flush=True)
 else:
     pipe.text_encoder.to("cuda")

@@ -14,6 +14,7 @@ help:
 	@echo 'make run      Mở Studio tại 127.0.0.1 ở chế độ kiểm tra'
 	@echo 'make check-inputs VIDEO=… MASK=… PRODUCT=…  Kiểm tra clip trên Mac trước khi thuê'
 	@echo 'make gpu COMFY_ROOT=/workspace/ComfyUI MODEL=1.3B'
+	@echo 'make gpu-up | gpu-tunnel | gpu-down GPU=root@IP SSH_PORT=…  Chạy trên GPU thuê'
 
 install-api:
 	$(PYTHON) -m venv "$(VENV)"
@@ -65,3 +66,10 @@ dev-api:
 
 dev-ui:
 	npm --prefix studio run dev
+
+# Rented GPU over SSH, e.g. Vast.ai: make gpu-up GPU=root@1.2.3.4 SSH_PORT=12345 MODE=all
+.PHONY: gpu-up gpu-tunnel gpu-down
+gpu-up: build
+gpu-up gpu-tunnel gpu-down:
+	@test -n "$(GPU)" || (echo 'Cần GPU=root@IP và SSH_PORT= của máy thuê.' && exit 1)
+	@GPU="$(GPU)" SSH_PORT="$(or $(SSH_PORT),22)" MODE="$(or $(MODE),all)" bash gpu/remote.sh $(@:gpu-%=%)
