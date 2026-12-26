@@ -69,6 +69,33 @@ class RemoteTest(unittest.TestCase):
         self.assertEqual((home / "result.mp4").read_bytes(), b"video")
         self.assertFalse((home / "source.mp4").exists())
 
+    def test_start_counts_only_the_models_still_missing(self):
+        """bash gpu/remote.sh start all, with a fake GPU, disk and API."""
+        fakes = {"python3": "exit 0", "nvidia-smi": "echo 81920", "df": "echo h; echo x x x $((FREE * 1000000)) x x",
+                 "du": 'case $2 in *qwen) echo 56000000 ;; *) echo 24000000 ;; esac',
+                 "ffmpeg": "exit 0", "ffprobe": "exit 0", "curl": "echo '\"fashion\"'",
+                 "nohup": "exit 0", "ps": "echo gpu.app:app"}
+        for name, body in fakes.items():
+            f = self.root / "bin" / name
+            f.write_text(f"#!/bin/bash\n{body}\n")
+            f.chmod(0o755)
+
+        def start(free):
+            env = dict(os.environ, GPU_ROOT=str(self.root), FREE=str(free),
+                       PATH=f"{self.root / 'bin'}:{os.environ['PATH']}")
+            p = subprocess.run(["bash", str(self.mac / "gpu/remote.sh"), "start", "all"], env=env, text=True,
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=30)
+            return p.returncode, p.stdout
+
+        models = self.root / "fashion_models"
+        (models / "wearact").mkdir(parents=True)  # MODE=swap ran before: 24 of 125 GB are here
+        code, out = start(90)
+        self.assertNotEqual(code, 0)
+        self.assertIn("còn cần khoảng 101 GB", out)
+        (models / "qwen").mkdir()  # and Qwen, 57 GB
+        code, out = start(90)
+        self.assertEqual(code, 0, out)
+
 
 if __name__ == "__main__":
     unittest.main()

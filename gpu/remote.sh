@@ -49,9 +49,15 @@ start)
   # shortcut: a 40 GB GPU can run Qwen only with about 90 GB RAM; allow it here when someone needs that
   vram=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits | head -1)
   [ "$mode" = swap ] || [ "$vram" -ge 70000 ] || die "MODE=$mode cần GPU 80 GB VRAM, máy này có $vram MiB. Đổi máy hoặc dùng MODE=swap."
-  case $mode in all) need=125 ;; look) need=100 ;; *) need=35 ;; esac
+  case $mode in all) need=125 parts="qwen wan wearact" ;; look) need=100 parts="qwen wan" ;; *) need=35 parts=wearact ;; esac
+  # Models already here, also half-downloaded ones, need no more room.
+  for d in $parts; do
+    if [ -d "$ROOT/fashion_models/$d" ]; then
+      need=$((need - $(du -sk "$ROOT/fashion_models/$d" | awk '{print int($1 * 1024 / 1e9)}')))
+    fi
+  done
   free=$(df -Pk "$ROOT" | awk 'NR==2 {print int($4 * 1024 / 1e9)}')
-  [ -d "$ROOT/fashion_models" ] || [ "$free" -ge "$need" ] || die "MODE=$mode cần khoảng $need GB đĩa trống, máy này còn $free GB."
+  [ "$free" -ge "$need" ] || die "MODE=$mode còn cần khoảng $need GB đĩa trống, máy này còn $free GB."
   hash ffmpeg ffprobe git curl 2>/dev/null || { apt-get update -qq && apt-get install -y -qq ffmpeg git curl; }
   # gpu.fashion installs its pinned libraries with --no-deps; Colab already has these small ones, other images may not.
   PIP_BREAK_SYSTEM_PACKAGES=1 "$PY" -m pip install -q -r requirements.txt \
