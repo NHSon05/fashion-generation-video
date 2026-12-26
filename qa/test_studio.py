@@ -566,6 +566,24 @@ class StudioUI(unittest.TestCase):
         self.assertEqual(seen[0], seen[1])
         expect(page.locator(".n-tryon")).to_contain_text("Tải clip kiểm tra", timeout=25000)
 
+    def test_too_big_file_is_refused_before_upload(self):
+        page = self.p
+        self.open_tryon()
+        page.evaluate("""() => {
+          const pick = (label, type, mb) => {
+            const d = new DataTransfer();
+            d.items.add(new File([new Uint8Array(mb * 1024 ** 2 + 1)], label + mb, {type}));
+            const i = document.querySelector(`input[aria-label="${label}"]`);
+            i.files = d.files;
+            i.dispatchEvent(new Event('change', {bubbles: true}));
+          };
+          pick('Video gốc', 'video/mp4', 99);
+          pick('Ảnh sản phẩm', 'image/png', 15);
+        }""")
+        expect(page.get_by_role("status")).to_contain_text("Ảnh sản phẩm15 nặng 16 MiB, tối đa 15 MiB")
+        expect(page.locator(".n-video .tag")).to_contain_text("Video gốc99")
+        expect(page.locator(".n-product .tag")).to_have_count(0)
+
     def test_states_missing_input(self):
         page = self.p
         run = self.open_tryon()

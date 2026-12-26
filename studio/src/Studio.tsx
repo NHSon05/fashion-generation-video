@@ -18,7 +18,6 @@ import {
 } from "@xyflow/react";
 import {
   Workflow,
-  Cpu,
   X,
   Clapperboard,
   BookOpen,
@@ -45,10 +44,7 @@ import {
   Play,
   Download,
   Upload,
-  SquareTerminal,
-  Monitor,
   Check,
-  Files,
   ArrowUp,
   Settings2,
   ChevronDown,
@@ -1630,8 +1626,11 @@ export default function Studio() {
     cfg,
     patch,
     pick: (id, f) => {
+      // Same limits as the API, checked before a long upload.
+      const mb = !f.type.startsWith("image/") ? 100 : wan ? 20 : 15;
+      if (f.size > mb * 1024 ** 2)
+        return message(`${f.name} nặng ${Math.ceil(f.size / 1024 ** 2)} MiB, tối đa ${mb} MiB.`);
       choose(id, f);
-      message("");
     },
     urls,
     names,

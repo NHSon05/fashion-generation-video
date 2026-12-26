@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Check, Download, ImagePlus, Play, Shirt, User } from "lucide-react";
 
 // Model photo + garment → Qwen look (approve) → Wan clip. Mirrors notebooks/Fashion-TryOn-Colab-A100.ipynb.
