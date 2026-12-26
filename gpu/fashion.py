@@ -280,33 +280,72 @@ def deps(stage):
 LIMIT = float(os.getenv("FASHION_LIMIT_MIN", "60")) * 60  # seconds per model run
 
 
-def worker(d, source, cfg, env, report, python=None, cwd=None, limit=None):
-    """Run one model script with its inputs as a header; stream its log into the job record."""
-    script = d / "worker.py"
-    script.write_text("".join(f"{k}={v!r}\n" for k, v in cfg.items()) + source)
+DONE = "WORKER WAITS"  # the last line a script prints for each job before it reads the next one
+WARM = None  # the WearAct process between two outfit jobs, its model still on the GPU
+
+
+def warm():
+    return WARM if WARM and WARM.poll() is None else None
+
+
+def cool():
+    """Free the GPU for another model."""
+    global WARM
+    if WARM:
+        WARM.kill()
+        WARM.communicate()
+    WARM = None
+
+
+def worker(d, source, cfg, env, report, python=None, cwd=None, limit=None, job=None):
+    """Run one model script with its inputs as a header; stream its log into the job record.
+
+    With job, the script loads its model once, then takes one JSON line per job and stays for the next.
+    Any failure or other model ends it. It also ends by itself when the API goes, as its stdin closes."""
+    global WARM
+    p = warm() if job else None
+    report("rendering", log="Dùng lại model đang có trong GPU" if p else "Nạp model vào GPU", progress=None)
+    if not p:
+        cool()
+        script = d / "worker.py"
+        script.write_text("".join(f"{k}={v!r}\n" for k, v in cfg.items()) + source)
+        p = subprocess.Popen(
+            [python or interpreter(), "-u", str(script)], cwd=cwd or d, env=env or None, text=True, errors="replace",
+            stdin=subprocess.PIPE if job else None, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        )
+    WARM = p
     log = d / "worker.log"
-    report("rendering", log="Khởi động model", progress=None)
-    last, progress = 0.0, None
+    last, progress, code = 0.0, None, None
     started = time.monotonic()
-    with log.open("w") as out, subprocess.Popen(
-        [python or interpreter(), "-u", str(script)], cwd=cwd or d, env=env or None,
-        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
-    ) as p:
-        # A hung model would hold the only GPU slot until the session cap; stop it instead.
-        limit = limit or LIMIT
-        timer = threading.Timer(limit, p.kill)
-        timer.start()
-        for line in p.stdout:
-            out.write(line)
-            out.flush()
-            line = line.strip()
-            if step := STEP.search(line):
-                progress = percent(*filter(None, step.groups()))
-            if line and time.monotonic() - last >= 1:
-                last = time.monotonic()
-                report("rendering", log=line[:200], progress=progress)
+    # A hung model would hold the only GPU slot until the session cap; stop it instead.
+    limit = limit or LIMIT
+    timer = threading.Timer(limit, p.kill)
+    timer.start()
+    try:
+        if job:
+            try:
+                p.stdin.write(json.dumps(job) + "\n")
+                p.stdin.flush()
+            except BrokenPipeError:
+                pass  # it died just now; its exit code is read below
+        with log.open("w") as out:
+            for line in p.stdout:
+                if job and line.strip() == DONE:
+                    code = 0
+                    return
+                out.write(line)
+                out.flush()
+                line = line.strip()
+                if step := STEP.search(line):
+                    progress = percent(*filter(None, step.groups()))
+                if line and time.monotonic() - last >= 1:
+                    last = time.monotonic()
+                    report("rendering", log=line[:200], progress=progress)
         code = p.wait()
+    finally:
         timer.cancel()
+        if code is None or p.poll() is not None:
+            cool()
     if code and time.monotonic() - started >= limit:
         raise RuntimeError(f"Model chạy quá {limit / 60:.0f} phút nên đã dừng. Tăng FASHION_LIMIT_MIN nếu lượt này cần lâu hơn.")
     if code:
@@ -362,15 +401,16 @@ def wearact(report=None):
 
 
 def swap(t, cfg, parts, size, report):
-    env, repo = wearact(report)
     root = models() / "wearact"
+    env, repo = (None, None) if warm() else wearact(report)
     worker(t, WEARACT_SRC, dict(REPO=str(repo), BASE=str(root / "base"), CKPT=str(root / "model/model.safetensors"),
-                                VIDEO=str(t / "source.mp4"), IMAGES=[str(t / p) for p in parts],
-                                PROMPT=swap_prompt(len(parts), cfg.prompt), SEED=cfg.seed, W=size[0], H=size[1],
-                                FPS=SWAP_FPS, OUT=str(t / "draft.mp4")), env, report)
+                                DONE=DONE), env, report, cwd=models(),
+           job=dict(video=str(t / "source.mp4"), images=[str(t / p) for p in parts],
+                    prompt=swap_prompt(len(parts), cfg.prompt), seed=cfg.seed, w=size[0], h=size[1],
+                    fps=SWAP_FPS, out=str(t / "draft.mp4")))
 
 
-def check_gpu():
+def check_gpu(free_vram=True):
     q = subprocess.run(["nvidia-smi", "--query-gpu=name,compute_cap,memory.total,memory.free",
                         "--format=csv,noheader,nounits"], capture_output=True, text=True)
     if q.returncode:
@@ -378,7 +418,7 @@ def check_gpu():
     name, sm, total, free = [x.strip() for x in q.stdout.splitlines()[0].split(",")]
     if float(sm) < 8.0 or int(total) < 38000:
         raise RuntimeError(f"{name} không đủ: cần GPU BF16 (SM ≥ 8.0) với ít nhất 40 GB VRAM, ví dụ A100.")
-    if int(free) < 35000:
+    if free_vram and int(free) < 35000:
         raise RuntimeError("Cần ít nhất 35.000 MiB VRAM trống. Dùng phiên GPU trống.")
     print(f"GPU · {name} · SM {sm} · {int(total) / 1024:.0f} GB VRAM, trống {int(free) / 1024:.0f} GB")
 
@@ -389,7 +429,7 @@ def main():
     p.add_argument("--only", choices=["look", "swap"], help="look: Qwen + Wan2.2. swap: WearAct. Default: both")
     a = p.parse_args()
     try:
-        check_gpu()
+        check_gpu(free_vram=a.command == "check")  # fetching works beside a model the API keeps loaded
         if a.command == "fetch":
             root = models()
             if a.only != "swap":

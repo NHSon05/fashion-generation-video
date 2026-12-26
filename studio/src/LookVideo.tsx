@@ -19,7 +19,7 @@ export const words: Record<string, string> = {
   queued: "Đang đợi",
   preparing: "Kiểm tra ảnh",
   validated: "Đã kiểm tra",
-  submitting: "Khởi động model",
+  submitting: "Chuẩn bị",
   rendering: "Đang chạy model",
   done: "Đã xong",
   failed: "Lỗi",

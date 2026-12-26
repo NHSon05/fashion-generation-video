@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -267,10 +268,18 @@ class FashionApiTest(unittest.TestCase):
     def test_swap_engine_with_stand_in_worker(self):
         """Real fashion.swap and worker(), with a tiny script in place of WearAct."""
         script = (
-            "import pathlib, shutil\n"
-            "assert all(pathlib.Path(p).is_file() for p in [VIDEO, *IMAGES])\n"
-            "print(PROMPT); print(W, H, FPS, SEED, len(IMAGES), flush=True)\nshutil.copy(VIDEO, OUT)\n"
+            "import json, os, pathlib, shutil, sys\n"
+            "for line in sys.stdin:\n"
+            "    j = json.loads(line)\n"
+            "    assert all(pathlib.Path(p).is_file() for p in [j['video'], *j['images']])\n"
+            "    print(j['prompt']); print(j['w'], j['h'], j['fps'], j['seed'], len(j['images']))\n"
+            "    print('pid', os.getpid(), flush=True)\n"
+            "    if j['seed'] == 13: raise SystemExit('CUDA out of memory')\n"
+            "    shutil.copy(j['video'], j['out'])\n"
+            "    print(DONE, flush=True)\n"
         )
+        self.addCleanup(fashion.cool)
+        pid = lambda job: re.search(r"pid (\d+)", (self.root / job["id"] / "worker.log").read_text())[1]
         with patch.object(service, "ENGINE", "fashion"), patch.object(fashion, "WEARACT_SRC", script), \
                 patch.object(fashion, "wearact", lambda report: ({}, self.root)), \
                 patch.dict("os.environ", FASHION_ROOT=str(self.root), FASHION_PYTHON=sys.executable):
@@ -280,6 +289,18 @@ class FashionApiTest(unittest.TestCase):
             raw = (self.folder / "walk.mp4").read_bytes()
             (self.folder / "mute.mp4").write_bytes(raw.replace(b"mp4a", b"zzzz").replace(b"esds", b"free"))
             broken = self.wait(self.swap("dress.png", source="mute.mp4").json()["id"])
+            again = self.wait(self.swap("dress.png").json()["id"])
+            oom = self.wait(self.swap("dress.png", settings={"seed": 13}).json()["id"])
+            self.assertIsNone(fashion.warm())  # a failed model must not stay on the GPU
+            fresh = self.wait(self.swap("dress.png").json()["id"])
+            kept = fashion.warm()
+            with tempfile.TemporaryDirectory() as tmp:  # Qwen or Wan needs the whole GPU
+                fashion.worker(Path(tmp), "print('Qwen')", {}, {}, lambda *a, **k: None)
+            self.assertIsNotNone(kept.poll())
+        self.assertEqual((again["status"], oom["status"], oom["kind"], fresh["status"]), ("done", "failed", "oom", "done"))
+        self.assertEqual(pid(job), pid(again))  # loaded once for both
+        self.assertNotEqual(pid(job), pid(fresh))
+        self.assertNotIn("pink silk", (self.root / again["id"] / "worker.log").read_text())
         self.assertEqual((broken["status"], broken["kind"]), ("failed", "media"))
         self.assertFalse((self.root / broken["id"] / "worker.log").exists())
         self.assertEqual(self.codecs(job["id"]), ["video", "audio"])
