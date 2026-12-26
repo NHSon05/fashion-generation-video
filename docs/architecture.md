@@ -27,7 +27,7 @@ flowchart TD
 
 **Trên Mac** — `make run` phục vụ bản web đã build cùng API ở cổng 8000. Chế độ này kiểm tra cả nguồn, ảnh và mask nếu workflow có node thay đồ. Trường `ai=false` trong bản ghi xác nhận clip trả về là nguồn đã chuẩn hóa. Ảnh đầu vào được lặp thành clip tĩnh. Tạo chuyển động mới từ một ảnh là bài toán khác.
 
-**Trên máy thuê** — Chạy ComfyUI trên 127.0.0.1 cổng 8188 và API trên 127.0.0.1 cổng 8000. Mở đường hầm SSH từ cổng 8001 của Mac đến 8000 của máy thuê. Trình duyệt gửi tệp thẳng đến API qua đường hầm. API và ComfyUI dùng chung thư mục input và output. Chỉ đổi URL của ComfyUI sang địa chỉ máy khác sẽ làm hỏng bước trao đổi tệp. Notebook Colab độc lập, chưa nhận job từ Studio.
+**Trên máy thuê** — Chạy ComfyUI trên 127.0.0.1 cổng 8188 và API trên 127.0.0.1 cổng 8000. Mở đường hầm SSH từ cổng 8001 của Mac đến 8000 của máy thuê. Trình duyệt gửi tệp thẳng đến API qua đường hầm. API và ComfyUI dùng chung thư mục input và output. Chỉ đổi URL của ComfyUI sang địa chỉ máy khác sẽ làm hỏng bước trao đổi tệp. Notebook Colab độc lập, chưa nhận job từ Studio. Riêng engine `fashion` dùng `gpu/remote.sh` (`make gpu-up`): API nghe ở 127.0.0.1 cổng 18000 của máy thuê, đường hầm vẫn mở ở cổng 8001 của Mac.
 
 ## 2. Ranh giới trong repo
 
