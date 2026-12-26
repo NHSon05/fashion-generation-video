@@ -98,14 +98,14 @@ class Compose(BaseModel):
 
 class Swap(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    note: str = Field(default="", max_length=600)  # describes the garments; WearAct was tested with such prompts
-    seconds: Literal[3, 5, 10, 15] = 5  # taken from the start; a shorter video is used whole
+    prompt: str = Field(default="", max_length=1500)  # optional; "ảnh 2" or "image 2" means the second image
+    seconds: Literal[3, 5, 10, 15, 20, 30] = 5  # taken from the start; a shorter video is used whole
     seed: int = Field(default=42, ge=0, le=2**31 - 1)
 
 
 SWAP_FPS = 24
-# Upload field → how WearAct's own benchmark prompts name that part of the clothing.
-PARTS = {"top": "upper-body garment", "bottom": "bottoms", "outfit": "outfit"}
+# "ảnh 2 người" is a picture of two people, not image 2. Studio.tsx uses the same rule.
+IMAGE_REF = re.compile(r"\[?(?:ảnh|hình|image|picture)\s*(\d)\]?(?!\w|\s*người)", re.I)
 SWAP_SIZES = [(480, 832), (544, 736), (640, 640), (736, 544), (832, 480)]  # width, height WearAct was trained on
 
 
@@ -113,11 +113,14 @@ def swap_size(w, h):
     return min(SWAP_SIZES, key=lambda s: abs(s[1] / s[0] - h / w))
 
 
-def swap_prompt(parts, note):
-    lines = [f"Using [image{i}] as the reference, replace the {PARTS[p]} worn by the person in the video "
-             f"with the one in [image{i}]." for i, p in enumerate(parts, 1)]
-    if note:
-        lines.append(f"Garment details: {note}.")
+def swap_prompt(count, prompt):
+    """WearAct's own prompts name images as [image1]. Images the user does not mention get a standard line."""
+    named = {int(n) for n in IMAGE_REF.findall(prompt)}
+    lines = [f"Using [image{i}] as the reference, replace the matching clothing worn by the person in the video "
+             f"with the garment in [image{i}]." for i in range(1, count + 1) if i not in named]
+    if prompt:
+        text = IMAGE_REF.sub(r"[image\1]", prompt).rstrip(".") + "."
+        lines.append(text if named else "Garment details: " + text)
     lines.append("Keep the person's face, hairstyle, body, movements, all other clothing and the background unchanged.")
     return " ".join(lines)
 
@@ -363,7 +366,7 @@ def swap(t, cfg, parts, size, report):
     root = models() / "wearact"
     worker(t, WEARACT_SRC, dict(REPO=str(repo), BASE=str(root / "base"), CKPT=str(root / "model/model.safetensors"),
                                 VIDEO=str(t / "source.mp4"), IMAGES=[str(t / p) for p in parts],
-                                PROMPT=swap_prompt(parts, cfg.note), SEED=cfg.seed, W=size[0], H=size[1],
+                                PROMPT=swap_prompt(len(parts), cfg.prompt), SEED=cfg.seed, W=size[0], H=size[1],
                                 FPS=SWAP_FPS, OUT=str(t / "draft.mp4")), env, report)
 
 

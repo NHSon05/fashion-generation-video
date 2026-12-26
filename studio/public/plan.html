@@ -12,13 +12,13 @@ body{margin:0;background:#141519;color:#f1f3f8;font:14px/1.55 -apple-system,Blin
 <section class="page" id="arch">
 <h2>Hai giao diện, một hợp đồng xử lý</h2><p>Next.js App Router xuất giao diện tĩnh. FastAPI phục vụ Studio và API cùng một địa chỉ.</p>
 <div class="stack">
-<div class="card"><strong>01 &nbsp; Trình duyệt</strong><h3>Ảnh → Video</h3><p>Chọn ảnh người mẫu và trang phục, tạo ảnh thử đồ, duyệt rồi tạo video. Tab Thay đồ thay trang phục trên video có sẵn. Tab VACE và Workflow giữ luồng VACE phụ.</p></div><i>→</i>
+<div class="card"><strong>01 &nbsp; Trình duyệt</strong><h3>Ảnh → Video</h3><p>Chọn ảnh người mẫu và trang phục, tạo ảnh thử đồ, duyệt rồi tạo video. Workflow tạo video từ ảnh hoặc thay trang phục trên video có sẵn, có VACE làm phương án phụ.</p></div><i>→</i>
 <div class="card"><strong>02 &nbsp; FastAPI</strong><h3>Job · FFmpeg · Model</h3><p>Kiểm tra ảnh, một slot GPU, chống gửi trùng. Chế độ CPU trả bản mô phỏng ai=false.</p></div><i>→</i>
 <div class="card"><strong>03 &nbsp; Colab A100</strong><h3>Qwen 2511 · Wan2.2</h3><p>Qwen-Image-Edit-2511 BF16 tạo ảnh 768 × 1152. Wan2.2 I2V A14B tạo video từ ảnh đã duyệt.</p></div>
 </div>
 <div class="gate"><b>Quyết định triển khai</b>Một repo, một tiến trình API và một job tại một thời điểm. FastAPI và model chạy chung runtime Colab, chung ổ đĩa. Mở Studio qua proxy riêng của Colab, không mở cổng công khai. Tách máy chỉ bằng việc đổi URL sẽ làm mất đường dẫn tệp.</div>
 <div class="list">
-<div><b>Web · Next.js 16, React 19, TypeScript<small>studio/src/Studio.tsx · TryOn.tsx</small></b><span>React Flow cho node, biểu mẫu cho thao tác nhanh. Thư viện giữ tối đa 8 ảnh trong phiên, mỗi job chọn 1. Tách useWorkflow, useJob và upload sau khi có test trạng thái.</span></div>
+<div><b>Web · Next.js 16, React 19, TypeScript<small>studio/src/Studio.tsx</small></b><span>React Flow cho node và ô nhập prompt trong thẻ kết quả. Tách useWorkflow, useJob và upload sau khi có test trạng thái.</span></div>
 <div><b>API · Python 3.12, FastAPI, Pydantic 2<small>gpu/app.py · gpu/graph.py</small></b><span>POST /api/jobs nhận multipart gồm graph, video, product và matte nếu dùng mask MP4. Chặn graph sai bằng 422, máy bận bằng 409. Client chỉ gửi graph đã bỏ layout.</span></div>
 <div><b>Media · FFmpeg và ffprobe<small>gpu/media.py · gpu/app.py</small></b><span>Giữ tỷ lệ và thêm viền theo bội 16. Kiểm tra diện tích trắng ở từng khung. Vùng hợp lệ vẫn có thể lệch tay hoặc vạt áo. Đầu ra H.264 hiện không có tiếng. Ảnh tĩnh được lặp thành clip.</span></div>
 <div><b>Engine · HTTPX và ComfyUI<small>gpu/comfy.py · doctor.py · weights.py</small></b><span>Kiểm tra CUDA, node và ba tệp đã ghim SHA-256. POST /prompt rồi đọc lịch sử theo prompt_id. Khi ngắt kết nối cần đối soát trước khi gửi lại.</span></div>
@@ -45,7 +45,7 @@ body{margin:0;background:#141519;color:#f1f3f8;font:14px/1.55 -apple-system,Blin
 <div><b>API và media · unittest</b><span>Chạy <code>make check</code>. Dùng TestClient, HTTPX MockTransport và video do FFmpeg tạo. Giả lập thiếu CUDA, sai trọng số, lỗi 409, OOM và lỗi lưu MP4 ở các ca phù hợp.</span></div>
 <div><b>GPU · Ngoài CI thường ngày</b><span>Kiểm tra metadata có thể tự động hóa. Duyệt bằng mắt trên clip mẫu để quyết định chất lượng trang phục. Không so từng pixel của video sinh bởi diffusion.</span></div>
 <div><b>Điều kiện hoàn thành task</b><span>Ghi lại test đỏ đúng nguyên nhân hoặc baseline của mã cũ, test xanh, thay đổi cấu trúc, kết quả chạy hồi quy và bằng chứng nghiệm thu. Nếu thiếu GPU thì ghi bị chặn.</span></div></div>
-<div class="gate"><b>Phạm vi bản xem thử</b>Trong tab VACE, chọn video nguồn và nạp Video mask ở phần vùng sửa. Nhấn Soi mask để xem vùng tô xanh. Chế độ CPU kiểm tra đầu vào và trả clip nguồn đã chuẩn hóa.</div></section>
+<div class="gate"><b>Phạm vi bản xem thử</b>Trong Workflow, chọn chế độ Thay đồ và model VACE, rồi nạp video nguồn và vùng sửa hoặc video mask. Chế độ CPU kiểm tra đầu vào và trả clip nguồn đã chuẩn hóa.</div></section>
 <footer id="foot">Tiến độ lưu trong trình duyệt. Xuất CSV để giữ bản sao hoặc chuyển backlog sang công cụ quản lý công việc.</footer>
 </main>
 <script>
@@ -85,7 +85,7 @@ const sprints=[
     "Kiểm tra bố cục và nhập liệu",
     1,
     "—",
-    "TryOn.tsx · qa/",
+    "Studio.tsx · qa/",
     "Ở 390 px nút chạy bị che, hoặc tệp sai loại vẫn được chọn.",
     "Tạo fixture ảnh và MP4. Kiểm tra drag & drop, xóa, đổi đồ và giới hạn 8 ảnh.",
     "Dùng chung bộ kiểm tra loại và dung lượng tệp.",
@@ -115,7 +115,7 @@ const sprints=[
     "Duyệt trạng thái trước khi chạy",
     1,
     "01, 02, 03",
-    "TryOn.tsx · Playwright",
+    "Studio.tsx · Playwright",
     "Giả lập thiếu ảnh, đang gửi, lỗi 409, lỗi GPU và ai=false. Không được hiện Kết quả AI sai.",
     "Tách rõ mẫu, nguồn, CPU, đang xử lý, lỗi và kết quả thật. Khóa nút khi chờ.",
     "Gom trạng thái và nhãn thành hàm ánh xạ có test.",
