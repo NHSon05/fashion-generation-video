@@ -18,7 +18,6 @@ import {
 } from "@xyflow/react";
 import {
   Workflow,
-  Cpu,
   X,
   Clapperboard,
   BookOpen,
@@ -45,19 +44,16 @@ import {
   Play,
   Download,
   Upload,
-  SquareTerminal,
-  Monitor,
   Check,
-  Files,
   ArrowUp,
   Settings2,
+  ChevronDown,
   ImagePlus,
 } from "lucide-react";
-import { TryOn, sampleFromSheet } from "./TryOn";
-import { SwapVideo } from "./SwapVideo";
 import { LookVideo, Progress, ended, post, usePoll, words, type Job } from "./LookVideo";
 
 const kinds = [
+  "source",
   "video",
   "product",
   "background",
@@ -73,12 +69,13 @@ const kinds = [
 ] as const;
 type Kind = (typeof kinds)[number];
 const refs = ["ref1", "ref2", "ref3"] as const;
-type Asset = "video" | "matte" | "product" | "background" | (typeof refs)[number];
-const assets: Asset[] = ["video", "product", "background", ...refs, "matte"];
+type Asset = "source" | "video" | "matte" | "product" | "background" | (typeof refs)[number];
+const assets: Asset[] = ["source", "video", "product", "background", ...refs, "matte"];
 // Reading order of the cards on the canvas; empty ones are numbered this way.
 const photos = ["video", "product", "ref1", "background", "ref2", "ref3"] as const;
 const isRef = (id: string) => (refs as readonly string[]).includes(id);
 const title: Record<Kind, string> = {
+  source: "Video người mẫu",
   video: "Video gốc",
   product: "Ảnh sản phẩm",
   background: "Ảnh nền",
@@ -93,6 +90,7 @@ const title: Record<Kind, string> = {
   export: "Xuất MP4",
 };
 const icons = {
+  source: Clapperboard,
   video: Film,
   product: Shirt,
   background: Mountain,
@@ -109,6 +107,7 @@ const icons = {
 const sockets: Record<string, Record<string, Kind[]>> = {
   clip: { video: ["video"] },
   tryon: {
+    source: ["source"],
     video: ["video", "clip"],
     product: ["product"],
     mask: ["zone", "matte"],
@@ -119,6 +118,7 @@ const sockets: Record<string, Record<string, Kind[]>> = {
   export: { video: ["video", "clip", "tryon"] },
 };
 const pos: Record<Kind, number[]> = {
+  source: [-330, 0],
   video: [0, 0],
   matte: [0, 430],
   zone: [0, 430],
@@ -133,6 +133,7 @@ const pos: Record<Kind, number[]> = {
   export: [700, 0],
 };
 const colors: Record<string, string> = {
+  source: "#ffd479",
   video: "#6cb7ff",
   product: "#f7adbc",
   mask: "#edbe76",
@@ -143,6 +144,7 @@ const colors: Record<string, string> = {
   export: "#9ce8c5",
 };
 const outputs: Record<string, string> = {
+  source: "source",
   product: "product",
   background: "background",
   ref1: "refs",
@@ -164,14 +166,20 @@ const init = {
   prompt:
     "The person wears the exact blush pink A-line midi dress in the reference, with two wide shoulder straps, a softly curved neckline raised in the center and vertical princess seams. Hem at mid-calf. Preserve face, hair, hands, pose, lighting and background.",
 };
-export type Conf = typeof init;
-// Output settings of the photos → video flow (Qwen then Wan 2.2).
+type Conf = typeof init;
+// Workflow modes. "wan": photos → video (Qwen then Wan 2.2). "swap": new clothes on a video (WearAct).
+// "vace": the older try-on graph. The first two share the free, numbered image cards.
+type Pipe = "wan" | "swap" | "vace";
+const lengths = [3, 5, 10, 15, 20, 30]; // seconds WearAct may take from the video
 const outInit = {
-  pipe: "wan" as "wan" | "vace",
+  pipe: "wan" as Pipe,
   motion: "",
   profile: "test",
   seconds: 3,
   fps: 16,
+  // Outfit mode keeps its own prompt and length: both mean something else there.
+  wear: "",
+  length: 5,
 };
 type Out = typeof outInit;
 const profiles: Record<string, string> = {
@@ -254,15 +262,20 @@ const preset = (
   settings: { ...init },
 });
 const valid = (id: Kind) => kinds.includes(id);
+// The engine on this machine decides the flow, whatever a file or an earlier visit says.
+const allowed = (pipe: Pipe, engine?: string): Pipe =>
+  engine === "comfy" ? "vace" : engine === "fashion" && pipe === "vace" ? "wan" : pipe;
 // Files from before this flow have no "out" and stay VACE workflows.
 function readOut(o: any): Out {
   if (!o) return { ...outInit, pipe: "vace" };
   return {
-    pipe: o.pipe === "vace" ? "vace" : "wan",
+    pipe: ["vace", "swap"].includes(o.pipe) ? o.pipe : "wan",
     motion: typeof o.motion === "string" ? o.motion.slice(0, 1500) : "",
     profile: Object.hasOwn(profiles, o.profile) ? o.profile : outInit.profile,
     seconds: [1, 2, 3, 4, 5].includes(o.seconds) ? o.seconds : outInit.seconds,
     fps: [16, 24, 32].includes(o.fps) ? o.fps : outInit.fps,
+    wear: typeof o.wear === "string" ? o.wear.slice(0, 1500) : "",
+    length: lengths.includes(o.length) ? o.length : outInit.length,
   };
 }
 function unpack(raw: string): ReturnType<typeof preset> {
@@ -370,8 +383,9 @@ const hadGraph = !!storage.get("fashion.v1");
 const initial = start();
 if (!hadGraph && !standalone) initial.settings.prompt = "";
 // One picture of the photos → video flow and the video made from it.
+// An outfit change has no picture step: look is null and shot is the whole job.
 type Version = {
-  look: Job;
+  look: Job | null;
   shot: Job | null;
   prompt: string;
   seed: number;
@@ -386,7 +400,7 @@ function savedRuns(): Version[] {
   try {
     // A look without an id was still uploading; its files are gone.
     return JSON.parse(storage.get("fashion.runs") || "[]").filter(
-      (v: Version) => v.look.id,
+      (v: Version) => (v.look ?? v.shot)?.id,
     );
   } catch {
     return [];
@@ -408,6 +422,7 @@ type Tools = {
   sent: Asset[]; // images in the order the prompt counts them
   out: Out;
   setOut: (o: Partial<Out>) => void;
+  setPipe: (p: Pipe) => void;
   engine?: string;
   version?: Version;
   versions: number;
@@ -422,6 +437,7 @@ type Tools = {
   step: Job | null; // the running picture or video job
 };
 const titles: Record<Kind, string> = {
+  source: "Load Model Video",
   video: "Load Video",
   product: "Load Image",
   background: "Load Background",
@@ -438,6 +454,7 @@ const titles: Record<Kind, string> = {
 const colorOf = (k: Kind) =>
   k === "export" ? "#69d7ac" : k === "tryon" ? "#a599ff" : portColor(k);
 const portNames: Record<string, string> = {
+  source: "Video người mẫu",
   video: "Người mẫu",
   product: "Trang phục",
   mask: "Vùng thay đồ",
@@ -445,6 +462,7 @@ const portNames: Record<string, string> = {
   refs: "Ảnh thêm: giày, túi, đạo cụ… (tùy chọn)",
 };
 const portIcons: Record<string, typeof Film> = {
+  source: Clapperboard,
   video: Film,
   product: Shirt,
   mask: Scan,
@@ -453,11 +471,17 @@ const portIcons: Record<string, typeof Film> = {
 };
 function Composer({ t, still }: { t: Tools; still: boolean }) {
   const { cfg: c, patch, out, setOut } = t,
-    wan = out.pipe === "wan";
-  const shown = wan
-    ? t.sent
-    : assets.filter((k) => t.has(k) && t.urls[k]);
-  const [more, setMore] = useState(false);
+    wan = out.pipe === "wan",
+    wear = out.pipe === "swap",
+    vace = out.pipe === "vace";
+  const film: Asset[] = wear && t.has("source") && t.urls.source ? ["source"] : [];
+  const shown = vace
+    ? assets.filter((k) => k !== "source" && t.has(k) && t.urls[k])
+    : [...film, ...t.sent];
+  const prompt = wear ? out.wear : c.prompt;
+  const [open, setOpen] = useState<"" | "mode" | "more">("");
+  const toggle = (id: "mode" | "more") => setOpen(open === id ? "" : id);
+  const Mode = wan ? Clapperboard : Shirt;
   const numeric = (
     label: string,
     key: "start" | "steps" | "seed",
@@ -470,7 +494,7 @@ function Composer({ t, still }: { t: Tools; still: boolean }) {
   return (
     <div className="composer nodrag nowheel nopan">
       <div className="refs">
-        {wan && (
+        {!vace && (
           <button
             title={t.addRef ? "Thêm ảnh" : "Tối đa 6 ảnh"}
             aria-label="Thêm ảnh"
@@ -487,28 +511,32 @@ function Composer({ t, still }: { t: Tools; still: boolean }) {
               aria-label={"Tới " + t.label(k)}
               onClick={() => t.focus(k)}
             >
-              {k !== "matte" && (wan || k !== "video" || still) ? (
+              {k !== "matte" && k !== "source" && (!vace || k !== "video" || still) ? (
                 <img src={t.urls[k]} alt="" />
               ) : (
                 <video src={t.urls[k]} muted playsInline preload="metadata" />
               )}
-              <small>{i + 1}</small>
+              <small>{k === "source" ? "Video" : i + 1 - film.length}</small>
             </button>
           ))}
       </div>
       <textarea
         aria-label="Prompt"
         placeholder={
-          wan
+          wear
+            ? "Không bắt buộc. Ví dụ: mặc áo ở ảnh 1 và quần ở ảnh 2, giữ nguyên giày. Tiếng Anh thường cho kết quả tốt hơn."
+            : wan
             ? "Ví dụ: người ở ảnh 1 và người ở ảnh 2 mặc váy ảnh 3, đi dạo trên bãi biển ảnh 4"
             : "Mô tả trang phục và những gì cần giữ nguyên…"
         }
         rows={4}
         maxLength={1500}
-        value={c.prompt}
-        onChange={(e) => patch({ prompt: e.target.value })}
+        value={prompt}
+        onChange={(e) =>
+          wear ? setOut({ wear: e.target.value }) : patch({ prompt: e.target.value })
+        }
       />
-      <span className="count">{c.prompt.length}/1500</span>
+      <span className="count">{prompt.length}/1500</span>
       {wan && (
         <textarea
           className="motion"
@@ -526,115 +554,173 @@ function Composer({ t, still }: { t: Tools; still: boolean }) {
           hoặc trang phục.
         </small>
       )}
-      {more && (
-        <div className="more">
-          {numeric("seed", "seed", 0, 2147483647)}
-          {!wan && numeric("steps", "steps", 4, 50)}
-          {!wan && !still && numeric("start (s)", "start", 0, 600)}
-          <small>
-            {wan
-              ? "Wan tạo 16 fps, mức cao hơn là nội suy"
-              : "cfg 5.0 · uni_pc · simple · MP4 16 fps"}
-          </small>
-        </div>
+      {wear && (
+        <small>
+          Mọi ảnh đang nối đều là trang phục để mặc vào: xóa dây của ảnh người
+          hoặc ảnh nền. WearAct chỉ dùng phi thương mại.
+        </small>
       )}
-      <div className="pills">
-        <select
-          aria-label="Model"
-          value={wan ? "wan" : c.model}
-          onChange={(e) => {
-            const pick = e.target.value;
-            setOut({ pipe: pick === "wan" ? "wan" : "vace" });
-            if (pick !== "wan") patch({ model: pick });
-          }}
-        >
-          <option value="wan" disabled={t.engine === "comfy"}>
-            Qwen + Wan 2.2
-          </option>
-          {["1.3B", "14B"].map((m) => (
-            <option key={m} value={m} disabled={t.engine === "fashion"}>
-              VACE {m}
-            </option>
-          ))}
-        </select>
-        {wan ? (
-          <>
-            <select
-              aria-label="Thời lượng"
-              value={out.seconds}
-              onChange={(e) => setOut({ seconds: +e.target.value })}
-            >
-              {[1, 2, 3, 4, 5].map((n) => (
-                <option key={n} value={n}>
-                  {n}s
-                </option>
-              ))}
-            </select>
-            <select
-              aria-label="FPS"
-              value={out.fps}
-              onChange={(e) => setOut({ fps: +e.target.value })}
-            >
-              {[16, 24, 32].map((n) => (
-                <option key={n} value={n}>
-                  {n} fps
-                </option>
-              ))}
-            </select>
-            <select
-              aria-label="Chất lượng"
-              value={out.profile}
-              onChange={(e) => setOut({ profile: e.target.value })}
-            >
-              {Object.entries(profiles).map(([k, v]) => (
-                <option key={k} value={k}>
-                  {v}
-                </option>
-              ))}
-            </select>
-          </>
-        ) : (
-          <>
-            <select
-              aria-label="Số khung hình"
-              value={c.frames}
-              onChange={(e) => patch({ frames: +e.target.value })}
-            >
-              {[9, 17, 49].map((f) => (
-                <option key={f} value={f}>
-                  {(f / 16).toFixed(1)}s · {f} khung
-                </option>
-              ))}
-            </select>
-            <select
-              aria-label="Khung xử lý"
-              value={c.size}
-              onChange={(e) => patch({ size: e.target.value })}
-            >
-              <option value="compact">288 × 512</option>
-              <option value="standard">480 × 720</option>
-            </select>
-          </>
+      <div
+        className="pills"
+        tabIndex={-1}
+        onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setOpen("")}
+        onKeyDown={(e) => e.key === "Escape" && setOpen("")}
+      >
+        {open === "mode" && (
+          <div className="more modes" role="group" aria-label="Chế độ">
+            {(
+              [
+                ["wan", "Tạo video", "Từ ảnh và prompt", Clapperboard],
+                ["swap", "Thay đồ", "Đổi trang phục trong video có sẵn", Shirt],
+              ] as const
+            ).map(([pipe, name, hint, I]) => {
+              const on = wan === (pipe === "wan");
+              return (
+                <button
+                  key={pipe}
+                  aria-pressed={on}
+                  disabled={pipe === "wan" && t.engine === "comfy"}
+                  onClick={() => {
+                    setOpen("");
+                    if (!on) t.setPipe(pipe);
+                  }}
+                >
+                  <I size={17} />
+                  <span>
+                    {name}
+                    <small>{hint}</small>
+                  </span>
+                  {on && <Check size={15} />}
+                </button>
+              );
+            })}
+          </div>
         )}
-        <button
-          title="Thông số"
-          aria-label="Thông số"
-          aria-expanded={more}
-          onClick={() => setMore(!more)}
-        >
-          <Settings2 size={16} />
+        {open === "more" && (
+          <div className="more" role="group" aria-label="Cấu hình">
+            <Pick
+              label="Model"
+              value={vace ? c.model : out.pipe}
+              options={
+                wan
+                  ? [["wan", "Qwen + Wan 2.2"]]
+                  : [
+                      ["swap", "WearAct", t.engine === "comfy"],
+                      ["1.3B", "VACE 1.3B", t.engine === "fashion"],
+                      ["14B", "VACE 14B", t.engine === "fashion"],
+                    ]
+              }
+              onChange={(v) => {
+                const own = v === "wan" || v === "swap";
+                t.setPipe(own ? v : "vace");
+                if (!own) patch({ model: v });
+              }}
+            />
+            {vace ? (
+              <>
+                <Pick
+                  label="Số khung hình"
+                  value={c.frames}
+                  options={[9, 17, 49].map((f) => [f, `${(f / 16).toFixed(1)}s · ${f}`])}
+                  onChange={(v) => patch({ frames: +v })}
+                />
+                <Pick
+                  label="Khung xử lý"
+                  value={c.size}
+                  options={[["compact", "288 × 512"], ["standard", "480 × 720"]]}
+                  onChange={(size) => patch({ size })}
+                />
+                {numeric("steps", "steps", 4, 50)}
+                {!still && numeric("start (s)", "start", 0, 600)}
+              </>
+            ) : wear ? (
+              <Pick
+                label="Thời lượng"
+                value={out.length}
+                options={lengths.map((n) => [n, `${n} giây`])}
+                onChange={(v) => setOut({ length: +v })}
+              />
+            ) : (
+              <>
+                <Pick
+                  label="Thời lượng"
+                  value={out.seconds}
+                  options={[1, 2, 3, 4, 5].map((n) => [n, `${n} giây`])}
+                  onChange={(v) => setOut({ seconds: +v })}
+                />
+                <Pick
+                  label="FPS"
+                  value={out.fps}
+                  options={[16, 24, 32].map((n) => [n, `${n} fps`])}
+                  onChange={(v) => setOut({ fps: +v })}
+                />
+                <Pick
+                  label="Chất lượng"
+                  value={out.profile}
+                  options={Object.entries(profiles)}
+                  onChange={(profile) => setOut({ profile })}
+                />
+              </>
+            )}
+            {numeric("seed", "seed", 0, 2147483647)}
+            <small>
+              {wear
+                ? "480p · 24 fps · lấy từ đầu video"
+                : wan
+                  ? "Wan tạo 16 fps, mức cao hơn là nội suy"
+                  : "cfg 5.0 · uni_pc · simple · MP4 16 fps"}
+            </small>
+          </div>
+        )}
+        <button title="Chế độ" aria-expanded={open === "mode"} onClick={() => toggle("mode")}>
+          <Mode size={15} />
+          <span>{wan ? "Tạo video" : "Thay đồ"}</span>
+          <ChevronDown size={14} />
+        </button>
+        <button title="Cấu hình" aria-expanded={open === "more"} onClick={() => toggle("more")}>
+          <Settings2 size={15} />
+          <span>
+            {wan
+              ? `Qwen + Wan 2.2 · ${out.seconds}s`
+              : wear
+                ? `WearAct · ${out.length}s`
+                : `VACE ${c.model} · ${(c.frames / 16).toFixed(1)}s`}
+          </span>
+          <ChevronDown size={14} />
         </button>
         <button
           className="send"
           title={t.runLabel}
           aria-label={t.runLabel}
           disabled={t.locked}
-          onClick={t.run}
+          onClick={() => {
+            setOpen("");
+            t.run();
+          }}
         >
           <ArrowUp size={18} />
         </button>
       </div>
     </div>
+  );
+}
+function Pick(p: {
+  label: string;
+  value: string | number;
+  options: [value: string | number, text: string, disabled?: boolean][];
+  onChange: (v: string) => void;
+}) {
+  return (
+    <label className="widget">
+      {p.label}
+      <select aria-label={p.label} value={p.value} onChange={(e) => p.onChange(e.target.value)}>
+        {p.options.map(([value, text, disabled]) => (
+          <option key={value} value={value} disabled={disabled}>
+            {text}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 function Numeric(p: {
@@ -662,21 +748,26 @@ function Numeric(p: {
 function Block({ id, data, selected }: NodeProps) {
   const kind = id as Kind,
     t = data.t as Tools,
-    I = t.out.pipe === "wan" && photos.includes(id as any) ? ImagePlus : icons[kind],
+    I = t.out.pipe !== "vace" && photos.includes(id as any) ? ImagePlus : icons[kind],
     { cfg: c, patch, urls, names, result, status } = t,
     asset = kind as Asset,
     url = urls[asset];
   const [playing, play] = useState(false);
   const upload = (assets as string[]).includes(id),
-    wan = t.out.pipe === "wan",
-    photo = wan && t.version?.look.status === "done" ? t.version.look : null,
-    image = wan || id === "product" || id === "background" || isRef(id),
+    wan = t.out.pipe !== "vace", // numbered image cards
+    wear = t.out.pipe === "swap",
+    film = id === "source",
+    photo = wan && t.version?.look?.status === "done" ? t.version.look : null,
+    image = (wan && !film) || id === "product" || id === "background" || isRef(id),
     name = wan && upload ? t.label(kind) : title[kind],
     still = image || (id === "video" && Boolean(data.still)),
     sampled = !!names[asset]?.startsWith("Mẫu · "),
     shows = id === "tryon" || id === "export";
   const ports = Object.keys(sockets[id] || {}).filter(
-    (p) => p !== "prompt" && p !== (wan ? "mask" : "refs"),
+    (p) =>
+      p !== "prompt" &&
+      p !== (wan ? "mask" : "refs") &&
+      (p !== "source" || wear),
   );
   return (
     <div
@@ -686,7 +777,7 @@ function Block({ id, data, selected }: NodeProps) {
       <div className="nodeLabel">
         <I size={15} />
         {id === "tryon" && wan
-          ? "Kết quả · Qwen + Wan 2.2"
+          ? "Kết quả · " + (wear ? "WearAct" : "Qwen + Wan 2.2")
           : wan && upload
             ? name
             : titles[kind]}
@@ -710,14 +801,14 @@ function Block({ id, data, selected }: NodeProps) {
           </Handle>
         )}
         {ports.map((p, i) => {
-          const P = wan && id === "tryon" ? ImagePlus : portIcons[p];
+          const P = wan && id === "tryon" && p !== "source" ? ImagePlus : portIcons[p];
           return (
             <Handle
               key={p}
               type="target"
               id={p}
               position={Position.Left}
-              title={wan ? "Ảnh" : portNames[p]}
+              title={wan && p !== "source" ? "Ảnh" : portNames[p]}
               style={{
                 color: colors[p],
                 top: id === "tryon" ? 330 + i * 52 : 28,
@@ -737,7 +828,9 @@ function Block({ id, data, selected }: NodeProps) {
               accept={
                 image
                   ? "image/jpeg,image/png,image/webp"
-                  : id === "video"
+                  : film
+                    ? "video/mp4,video/quicktime"
+                    : id === "video"
                     ? "image/jpeg,image/png,image/webp,video/mp4"
                     : "video/mp4"
               }
@@ -750,7 +843,11 @@ function Block({ id, data, selected }: NodeProps) {
             {!url ? (
               <label className="placeholder" htmlFor={"file-" + id}>
                 <I size={30} />
-                {wan
+                {film
+                  ? "Chọn video người mẫu"
+                  : wear
+                  ? "Chọn ảnh trang phục"
+                  : wan
                   ? "Chọn ảnh bất kỳ"
                   : id === "product"
                     ? "Chọn ảnh trang phục"
@@ -759,8 +856,12 @@ function Block({ id, data, selected }: NodeProps) {
                       : id === "video"
                         ? "Chọn ảnh hoặc video MP4"
                         : "Chọn video mask MP4"}
-                {wan ? (
-                  <small>Người, trang phục, nền, đạo cụ…</small>
+                {film ? (
+                  <small>MP4 hoặc MOV, tối đa 100 MiB</small>
+                ) : wan ? (
+                  <small>
+                    {wear ? "Áo, quần, váy, giày, mũ, túi…" : "Người, trang phục, nền, đạo cụ…"}
+                  </small>
                 ) : (
                   id === "background" && <small>Tùy chọn</small>
                 )}
@@ -860,7 +961,11 @@ function Block({ id, data, selected }: NodeProps) {
                 {status || "Chưa có kết quả"}
                 <Progress job={t.step} />
                 <small>
-                  {standalone ? "Bản mẫu ngoại tuyến" : "MP4 · Không âm thanh"}
+                  {standalone
+                    ? "Bản mẫu ngoại tuyến"
+                    : wear
+                      ? "MP4 · Giữ âm thanh gốc"
+                      : "MP4 · Không âm thanh"}
                 </small>
               </div>
             )}
@@ -884,7 +989,7 @@ function Block({ id, data, selected }: NodeProps) {
           {status} ↓
         </a>
       )}
-      {id === "tryon" && wan && <Review key={t.version?.look.id} t={t} />}
+      {id === "tryon" && wan && <Review key={(t.version?.look ?? t.version?.shot)?.id} t={t} />}
       {id === "tryon" && <Composer t={t} still={Boolean(data.still)} />}
     </div>
   );
@@ -894,7 +999,7 @@ function Review({ t }: { t: Tools }) {
   const [text, setText] = useState("");
   const v = t.version;
   if (!v || t.busy) return null;
-  const ready = v.look.status === "done";
+  const ready = t.out.pipe === "wan" && v.look?.status === "done";
   const send = () => text.trim() && !t.locked && t.edit(text.trim());
   return (
     <div className="review nodrag nowheel nopan">
@@ -967,11 +1072,12 @@ export default function Studio() {
   const [nodes, setNodes, onNodesChange] = useNodesState(initial.nodes),
     [edges, setEdges, onEdgesChange] = useEdgesState(initial.edges);
   const [cfg, setCfg] = useState<Conf>(initial.settings),
-    [tab, setTab] = useState(standalone ? "video" : "flow"),
+    [tab, setTab] = useState("flow"),
     [epoch, reset] = useState(0);
   const [out, setOutState] = useState<Out>(initial.out || outInit);
   const setOut = (o: Partial<Out>) => setOutState((old) => ({ ...old, ...o }));
-  const wan = out.pipe === "wan";
+  const wan = out.pipe !== "vace", // free, numbered image cards
+    wear = out.pipe === "swap";
   const [info, setInfo] = useState<{ engine: string; ffmpeg: boolean }>(),
     [msg, message] = useState(""),
     [files, setFiles] = useState<Partial<Record<Asset, File>>>({});
@@ -985,80 +1091,17 @@ export default function Studio() {
     const id = storage.get("fashion.job");
     return id ? { id, status: "queued" } : null;
   });
-  const [bank, setBank] = useState<File[]>([]);
-  const [sample, setSample] =
-    useState<Awaited<ReturnType<typeof sampleFromSheet>>>();
-  const [sampleOn, setSampleOn] = useState(false);
   const [removed, setRemoved] = useState<Partial<Record<Asset, boolean>>>(() =>
     storage.get("fashion.edited")
       ? { video: true, product: true, matte: true }
       : {},
   );
-  const [historyPrompts, setHistoryPrompts] = useState<string[]>([]);
-
-  useEffect(() => {
-    if (!demo.sheet) return;
-    const fresh = !storage.get("fashion.coat.v3");
-    let alive = true;
-    sampleFromSheet(demo.sheet)
-      .then((s) => {
-        if (!alive) return;
-        setSample(s);
-        if (fresh && !hadGraph && !storage.get("fashion.edited")) {
-          showExample(s);
-          storage.set("fashion.coat.v3", "yes");
-        } else if (
-          storage.get("fashion.coat.v3") === "yes" &&
-          !storage.get("fashion.edited")
-        ) {
-          setFiles({ video: s.person, product: s.coat });
-          setBank([s.coat]);
-          setSampleOn(true);
-        }
-      })
-      .catch(() => message("Không thể mở bộ ảnh mẫu."));
-    return () => {
-      alive = false;
-    };
-  }, []);
-  function showExample(s: Awaited<ReturnType<typeof sampleFromSheet>>) {
-    setRemoved({});
-    setFiles({ video: s.person, product: s.coat });
-    setBank([s.coat]);
-    setSampleOn(true);
-    storage.set("fashion.coat.v3", "yes");
-    storage.del("fashion.edited");
-    const base = preset("zone");
-    base.settings = { ...init, prompt: "", roi: [14, 13, 86, 66] };
-    apply(base);
-  }
-  function showT4() {
-    const dress = demo.product
-      ? new File(
-          [
-            Uint8Array.from(atob(demo.product.split(",")[1]), (q) =>
-              q.charCodeAt(0),
-            ),
-          ],
-          "vay-hong.png",
-          { type: "image/png" },
-        )
-      : undefined;
-    setRemoved({});
-    setFiles({ product: dress });
-    setBank(dress ? [dress] : []);
-    setSampleOn(false);
-    storage.set("fashion.coat.v3", "no");
-    storage.del("fashion.edited");
-    apply(preset("matte"));
-  }
   function choose(k: Asset, f?: File) {
-    if (isRef(k)) {
+    if (isRef(k) || k === "source") {
       setFiles((old) => ({ ...old, [k]: f }));
       message("");
       return;
     }
-    setSampleOn(false);
     storage.set("fashion.edited", "yes");
     if (!busy && job) {
       setJob(null);
@@ -1080,7 +1123,8 @@ export default function Studio() {
     has = (s: string) => ids.includes(s),
     isAI = info?.engine === "comfy" && has("tryon");
   const busy = !!job && !["done", "failed"].includes(job.status);
-  const video =
+  const source = useURL(files.source),
+    video =
       useURL(files.video) || (!removed.video ? demo.video : undefined),
     product =
       useURL(files.product) || (!removed.product ? demo.product : undefined),
@@ -1089,9 +1133,9 @@ export default function Studio() {
     ref1 = useURL(files.ref1),
     ref2 = useURL(files.ref2),
     ref3 = useURL(files.ref3);
-  // VACE has no extra references, and its background card may stay empty.
+  // VACE has no extra references or model video, and its background card may stay empty.
   const skips = (id: string) =>
-    isRef(id) || (id === "background" && !files.background);
+    isRef(id) || id === "source" || (id === "background" && !files.background);
   const vaceNodes = nodes.filter((n) => !skips(n.id)),
     vaceEdges = edges.filter((e) => !skips(e.source));
   const graph = {
@@ -1127,8 +1171,7 @@ export default function Studio() {
       .then((r) => r.json())
       .then((i) => {
         setInfo(i);
-        if (i.engine === "fashion") setOut({ pipe: "wan" });
-        if (i.engine === "comfy") setOut({ pipe: "vace" });
+        setOutState((o) => ({ ...o, pipe: allowed(o.pipe, i.engine) }));
       })
       .catch(() => message("Mất kết nối với Studio API."));
   }, []);
@@ -1167,15 +1210,7 @@ export default function Studio() {
     setNodes(p.nodes);
     setEdges(p.edges);
     setCfg(p.settings);
-    // The engine on this machine decides the flow, whatever a file says.
-    if (p.out)
-      setOut(
-        info?.engine === "comfy"
-          ? { ...p.out, pipe: "vace" }
-          : info?.engine === "fashion"
-            ? { ...p.out, pipe: "wan" }
-            : p.out,
-      );
+    if (p.out) setOut({ ...p.out, pipe: allowed(p.out.pipe, info?.engine) });
     reset((x) => x + 1);
     message("");
   }
@@ -1259,6 +1294,14 @@ export default function Studio() {
     (redo ? setFuture : setHist)(stack.slice(0, -1));
     apply(unpack(stack.at(-1)!));
   }
+  const setPipe = (pipe: Pipe) => {
+    setOut({ pipe });
+    // Outfit mode needs the model video card; graphs from before this mode do not have it.
+    if (pipe === "swap" && !has("source")) {
+      setNodes((ns) => [...ns, node("source")]);
+      setEdges((es) => [...es, edge("source", "tryon", "source")]);
+    }
+  };
   const drop = (id: Kind) => {
     remember();
     const gone = id === "tryon" ? [id, ...inCard] : [id];
@@ -1311,8 +1354,8 @@ export default function Studio() {
         const links = vaceEdges.filter(
           (e) => e.target === id && e.targetHandle === port,
         );
-        // Prompt and background are optional ports.
-        if (["prompt", "background", "refs"].includes(port) && !links.length)
+        // These ports are optional or belong to the other modes.
+        if (["prompt", "background", "refs", "source"].includes(port) && !links.length)
           continue;
         if (links.length !== 1)
           return titles[has("tryon") && id === "clip" ? "tryon" : (id as Kind)] + " cần một dây ở cổng " + port + ".";
@@ -1414,29 +1457,35 @@ export default function Studio() {
     );
   // Images count in the order they were picked, so adding one never renumbers the others.
   const sent = (Object.keys(files) as Asset[]).filter(
-    (k) => k !== "matte" && has(k) && linked(k) && files[k],
+    (k) => k !== "matte" && k !== "source" && has(k) && linked(k) && files[k],
   );
+  const film = has("source") && linked("source") ? files.source : undefined;
   const label = (k: Kind) => {
     if (!wan || !(photos as readonly string[]).includes(k)) return title[k];
     const empty = photos.filter((p) => has(p) && !sent.includes(p));
     const at = [...sent, ...empty].indexOf(k as Asset);
     return at < 0 ? "Thêm ảnh" : "Ảnh " + (at + 1);
   };
-  const picked = JSON.stringify(
-    sent.map((k) => [files[k]!.name, files[k]!.size, files[k]!.lastModified]),
-  );
+  const parts = [...(wear && film ? [film] : []), ...sent.map((k) => files[k]!)];
+  const picked = JSON.stringify(parts.map((f) => [f.name, f.size, f.lastModified]));
+  const prompt = (wear ? out.wear : cfg.prompt).trim();
   // After a reload the files are gone, which does not make the result stale.
   const fresh =
     !!version &&
-    version.prompt === cfg.prompt.trim() &&
+    wear === !look &&
+    version.prompt === prompt &&
     version.seed === cfg.seed &&
-    (!sent.length || version.files === picked);
+    (!parts.length || version.files === picked);
   // Without its own motion text, Wan reads the prompt and every correction so far.
   const clipOf = (seed: number, text: string) => {
-    const { pipe, motion, ...rest } = out;
-    return JSON.stringify({ ...rest, seed, motion: (motion.trim() || text).slice(0, 1500) });
+    const { motion, profile, seconds, fps } = out;
+    return JSON.stringify({ profile, seconds, fps, seed, motion: (motion.trim() || text).slice(0, 1500) });
   };
-  const want = version ? clipOf(version.seed, version.text) : "";
+  const want = !version
+    ? ""
+    : look
+      ? clipOf(version.seed, version.text)
+      : JSON.stringify({ seconds: out.length });
   const posting = useRef("");
   // Runs the wanted clip once its look is done, also after a reload.
   useEffect(() => {
@@ -1466,16 +1515,23 @@ export default function Studio() {
       shot: { id: "", status: "sending" },
     });
   };
-  async function makeLook(
+  // Starts a new version. Its first job is the picture, or the whole video in outfit mode.
+  async function make(
     url: string,
     body: FormData,
     v: Pick<Version, "prompt" | "seed" | "files" | "text" | "note" | "want">,
   ) {
     const before = runs;
-    const look = { id: "", status: "sending" };
-    setRuns([...runs, { ...v, look, shot: null, req: crypto.randomUUID() }].slice(-20));
+    const first = (job: Job) =>
+      url === "/api/swaps" ? { look: null, shot: job } : { look: job, shot: null };
+    setRuns(
+      [
+        ...runs,
+        { ...v, req: crypto.randomUUID(), ...first({ id: "", status: "sending" }) },
+      ].slice(-20),
+    );
     try {
-      setLast({ look: { id: await post(url, body), status: "queued" } });
+      setLast(first({ id: await post(url, body), status: "queued" }));
     } catch (e) {
       setRuns(before);
       message((e as Error).message);
@@ -1485,15 +1541,18 @@ export default function Studio() {
   function back() {
     const rest = runs.slice(0, -1),
       prev = rest.at(-1)!;
-    if (cfg.prompt.trim() === version!.prompt)
-      patch({ prompt: prev.prompt, seed: prev.seed });
-    setRuns(look!.status === "failed" ? rest : [version!, ...rest]);
+    // Bring back its prompt too, when both versions and the open mode are of one kind.
+    if (wear === !look && wear === !prev.look && prompt === version!.prompt) {
+      patch({ seed: prev.seed, ...(wear ? {} : { prompt: prev.prompt }) });
+      if (wear) setOut({ wear: prev.prompt });
+    }
+    setRuns((look ?? shot)!.status === "failed" ? rest : [version!, ...rest]);
   }
   function editLook(note: string) {
     message("");
     const body = new FormData();
     body.set("settings", JSON.stringify({ prompt: note, seed: cfg.seed }));
-    makeLook(`/api/looks/${look!.id}/edits`, body, {
+    make(`/api/looks/${look!.id}/edits`, body, {
       ...version!,
       text: version!.text + ". " + note,
       note,
@@ -1507,35 +1566,40 @@ export default function Studio() {
     if (!has("tryon")) return message("Thêm node Try-On để nhận kết quả.");
     if (!Number.isInteger(cfg.seed) || cfg.seed < 0 || cfg.seed > 2147483647)
       return message("Kiểm tra lại seed.");
-    if (fresh && look?.status === "done" && !(shot?.status === "done" && version!.want === want))
+    if (!wear && fresh && look?.status === "done" && !(shot?.status === "done" && version!.want === want))
       return makeShot();
-    const prompt = cfg.prompt.trim();
-    if (!sent.length) return message("Chọn và nối ít nhất 1 ảnh.");
+    if (wear && !film?.type.startsWith("video/"))
+      return message("Chọn và nối video người mẫu.");
+    if (!sent.length)
+      return message("Chọn và nối ít nhất 1 ảnh" + (wear ? " trang phục." : "."));
     if (sent.some((k) => !files[k]!.type.startsWith("image/")))
-      return message("Luồng này chỉ nhận ảnh, không nhận video.");
-    if (!prompt) return message("Nhập prompt mô tả video bạn muốn.");
+      return message("Các thẻ Ảnh chỉ nhận ảnh, không nhận video.");
+    if (!wear && !prompt) return message("Nhập prompt mô tả video bạn muốn.");
     // "ảnh 2 người" is a picture of two people, not image 2.
     for (const [, n] of prompt.matchAll(/(?:ảnh|hình|image|picture)\s*(\d)(?!\w|\s*người)/giu))
       if (+n < 1 || +n > sent.length)
         return message(`Prompt nhắc ảnh ${n} nhưng mới có ${sent.length} ảnh.`);
     // Nothing changed since the finished video: the same seed would only repeat it.
-    const seed =
-      fresh && look?.status === "done" ? (cfg.seed + 1) % 2147483648 : cfg.seed;
+    const same = wear ? shot?.status === "done" && version!.want === want : look?.status === "done";
+    const seed = fresh && same ? (cfg.seed + 1) % 2147483648 : cfg.seed;
     patch({ seed });
     const body = new FormData();
-    body.set("settings", JSON.stringify({ prompt, seed }));
+    const seconds = out.length;
+    body.set("settings", JSON.stringify({ prompt, seed, ...(wear ? { seconds } : {}) }));
+    if (wear) body.set("video", film!);
     for (const k of sent) body.append("images", files[k]!);
-    makeLook("/api/looks", body, {
+    make(wear ? "/api/swaps" : "/api/looks", body, {
       prompt,
       seed,
       files: picked,
       text: prompt,
       note: "",
-      want: clipOf(seed, prompt),
+      want: wear ? JSON.stringify({ seconds }) : clipOf(seed, prompt),
     });
   }
   const go = () => (wan ? runWan() : submitFlow());
   const urls = {
+    source,
     video,
     matte,
     product,
@@ -1562,9 +1626,11 @@ export default function Studio() {
     cfg,
     patch,
     pick: (id, f) => {
+      // Same limits as the API, checked before a long upload.
+      const mb = !f.type.startsWith("image/") ? 100 : wan ? 20 : 15;
+      if (f.size > mb * 1024 ** 2)
+        return message(`${f.name} nặng ${Math.ceil(f.size / 1024 ** 2)} MiB, tối đa ${mb} MiB.`);
       choose(id, f);
-      if (id === "product") setBank([f]);
-      message("");
     },
     urls,
     names,
@@ -1576,18 +1642,20 @@ export default function Studio() {
         ? "Tải MP4 AI"
         : "Tải clip kiểm tra · chưa thay đồ"
       : job
-        ? states[job.status]
+        ? states[job.status] + (job.error ? " · " + job.error : "")
         : "",
   } as Tools;
   const step = !ended(shot) ? shot : !ended(look) ? look : null,
     failed = [shot, look].find((j) => j?.status === "failed");
-  const stage = step === look && !version?.want ? "Sửa ảnh" : step === look ? "1/2 Ghép ảnh" : "2/2 Tạo video";
+  const stage = !look ? "Thay đồ" : step === look && !version?.want ? "Sửa ảnh" : step === look ? "1/2 Ghép ảnh" : "2/2 Tạo video";
   const runLabel = wan
     ? step
       ? stage
       : fresh && shot?.status === "done" && version!.want === want
         ? "Tạo bản khác"
-        : "Tạo video"
+        : wear
+          ? "Thay đồ"
+          : "Tạo video"
     : busy
       ? states[job!.status]
       : isAI
@@ -1606,7 +1674,9 @@ export default function Studio() {
           : shot?.status === "done"
             ? (shot.ai
                 ? "Tải MP4 AI"
-                : "Tải clip mô phỏng · chưa ghép ảnh, chưa có chuyển động") +
+                : look
+                  ? "Tải clip mô phỏng · chưa ghép ảnh, chưa có chuyển động"
+                  : "Tải clip mô phỏng · chưa thay đồ") +
               (fresh && version!.want === want ? "" : " · của cấu hình trước")
             : look?.status === "done"
               ? look.ai
@@ -1623,6 +1693,7 @@ export default function Studio() {
     label,
     out,
     setOut,
+    setPipe,
     engine: info?.engine,
     version,
     versions: runs.length,
@@ -1637,6 +1708,7 @@ export default function Studio() {
   });
   const hides = (id: string) =>
     (has("tryon") && inCard.includes(id)) ||
+    (id === "source" && !wear) ||
     (wan ? id === "zone" || id === "matte" : isRef(id));
   const links = edges.map((e) =>
     // The clip step lives in the Try-On card, so its input wire ends there.
@@ -1644,8 +1716,15 @@ export default function Studio() {
       ? { ...e, target: "tryon" }
       : { ...e, hidden: hides(e.source) || hides(e.target) },
   );
+  // Keep the send button of the result card clear of the zoom bar (phone) and the minimap.
+  const room =
+    window.innerWidth < 700
+      ? ({ x: 0.1, top: 0.1, bottom: "76px" } as const)
+      : map
+        ? ({ x: 0.1, y: 0.1, right: "176px" } as const)
+        : 0.1;
   const fit = () =>
-    flow?.fitView({ padding: 0.1, maxZoom: 1.3, duration: 250 });
+    flow?.fitView({ padding: room, maxZoom: 1.3, duration: 250 });
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (tab !== "flow") return;
@@ -1726,9 +1805,7 @@ export default function Studio() {
           {(
             [
               ["flow", "Workflow", Workflow],
-              ["swap", "Thay đồ", Shirt],
               ["look", "Ảnh → Video", Clapperboard],
-              ["video", "VACE", Scan],
               ["plan", "Kế hoạch", BookOpen],
             ] as const
           ).map(([id, label, I]) => (
@@ -1781,15 +1858,12 @@ export default function Studio() {
         </div>
       </header>
       {/* Hidden, not removed: uploads, picked files and progress go on in the background. */}
-      <div hidden={tab !== "swap"}>
-        <SwapVideo engine={info?.engine} onBusy={(live) => mark("swap", live)} />
-      </div>
       <div hidden={tab !== "look"}>
         <LookVideo engine={info?.engine} onBusy={(live) => mark("look", live)} />
       </div>
       {tab === "plan" ? (
         <iframe title="Kế hoạch dự án" className="planFrame" src="/plan.html" />
-      ) : tab === "swap" || tab === "look" ? null : tab === "flow" ? (
+      ) : tab === "look" ? null : (
         <div className="editor">
           <div className="rail">
             {(
@@ -1815,10 +1889,10 @@ export default function Studio() {
             <div className="strip">
               <span className="crumb">
                 <Workflow size={16} />{" "}
-                {wan ? "Ảnh → Video" : has("tryon") ? "Video Try-On" : "Video Clip"}{" "}
+                {wear ? "Thay đồ" : wan ? "Ảnh → Video" : has("tryon") ? "Video Try-On" : "Video Clip"}{" "}
                 <small>
                   {" "}
-                  / {wan ? "Qwen + Wan 2.2" : has("tryon") ? "VACE " + cfg.model : "FFmpeg"}
+                  / {wear ? "WearAct" : wan ? "Qwen + Wan 2.2" : has("tryon") ? "VACE " + cfg.model : "FFmpeg"}
                 </small>
               </span>
               <div className="row">
@@ -1895,9 +1969,9 @@ export default function Studio() {
                 maxZoom={2}
                 fitView
                 fitViewOptions={{
-                  padding: 0.1,
+                  padding: room,
                   maxZoom: 1.25,
-                  ...(window.innerWidth < 700 && wan && has("tryon")
+                  ...(window.innerWidth < 700 && has("tryon")
                     ? { nodes: [{ id: "tryon" }] }
                     : window.innerWidth < 700 && has("video")
                     ? {
@@ -2059,6 +2133,19 @@ export default function Studio() {
                         Nhiều ảnh → Video
                       </button>
                       <button
+                        onClick={() => {
+                          const base = preset("zone");
+                          change({
+                            nodes: [...base.nodes, node("source")],
+                            edges: [...base.edges, edge("source", "tryon", "source")],
+                            settings: { ...init, prompt: "" },
+                            out: { ...outInit, pipe: "swap" },
+                          });
+                        }}
+                      >
+                        Video + trang phục → Thay đồ
+                      </button>
+                      <button
                         onClick={() =>
                           change({
                             ...preset("matte"),
@@ -2190,55 +2277,15 @@ export default function Studio() {
                       : "Sẵn sàng"}
               </span>
               <span>
-                {wan
+                {wear
+                  ? `24 fps　${out.length} s`
+                  : wan
                   ? `${out.fps} fps　${out.seconds} s`
                   : `16 fps　${cfg.frames} frames`}
               </span>
             </div>
           </div>
         </div>
-      ) : (
-        <TryOn
-          cfg={cfg}
-          patch={patch}
-          standalone={standalone}
-          has={has}
-          files={files}
-          urls={urls}
-          names={names}
-          onFile={choose}
-          bank={bank}
-          setBank={setBank}
-          sample={sample}
-          sampleOn={sampleOn}
-          onExample={() => sample && showExample(sample)}
-          onT4={showT4}
-          promptHistory={historyPrompts}
-          rememberPrompts={setHistoryPrompts}
-          submit={submitFlow}
-          disabled={busy || (!standalone && !info?.ffmpeg)}
-          busy={busy}
-          msg={msg}
-          message={message}
-          switchMask={mask}
-          ai={isAI}
-          result={result ? "/api/jobs/" + result + "/video" : ""}
-          job={job}
-          stateText={job ? states[job.status] : ""}
-          config={doc}
-          applyJSON={(raw) => change(unpack(raw))}
-          download={download}
-          reset={() => {
-            const base = preset("zone");
-            base.settings.prompt = "";
-            change(base);
-            setSampleOn(false);
-          }}
-          workflow={() => {
-            setTab("flow");
-            message("");
-          }}
-        />
       )}
     </div>
   );

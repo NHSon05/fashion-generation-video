@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Check, Download, ImagePlus, Play, Shirt, User } from "lucide-react";
 
 // Model photo + garment → Qwen look (approve) → Wan clip. Mirrors notebooks/Fashion-TryOn-Colab-A100.ipynb.
@@ -114,13 +114,11 @@ export function Photo({
   file,
   pick,
   Icon,
-  video,
 }: {
   label: string;
   file?: File;
   pick: (f?: File) => void;
   Icon: typeof User;
-  video?: boolean;
 }) {
   const [url, setUrl] = useState("");
   useEffect(() => {
@@ -133,8 +131,6 @@ export function Photo({
     <label className="lv-photo">
       {!url ? (
         <Icon size={30} />
-      ) : video ? (
-        <video src={url} muted autoPlay loop playsInline />
       ) : (
         <img src={url} alt={label + " đã chọn"} />
       )}
@@ -143,11 +139,7 @@ export function Photo({
         type="file"
         hidden
         aria-label={label}
-        accept={
-          video
-            ? "video/mp4,video/quicktime"
-            : "image/jpeg,image/png,image/webp"
-        }
+        accept="image/jpeg,image/png,image/webp"
         onChange={(e) => {
           pick(e.target.files?.[0]);
           e.target.value = "";

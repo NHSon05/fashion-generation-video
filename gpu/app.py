@@ -427,20 +427,16 @@ def new_clip(
 def new_swap(
     settings: Annotated[str, Form()],
     video: Annotated[UploadFile, File()],
-    top: UploadFile | None = None,
-    bottom: UploadFile | None = None,
-    outfit: UploadFile | None = None,
+    images: Annotated[list[UploadFile], File()],
     x_request_id: Annotated[str | None, Header()] = None,
 ):
     """The person in the video, wearing the given garments instead."""
     fashion_engine()
-    if outfit and (top or bottom):
-        raise HTTPException(422, "Chọn cả bộ, hoặc áo và quần riêng, không gửi cả hai.")
-    garments = [(k, k, f, 20) for k, f in [("top", top), ("bottom", bottom), ("outfit", outfit)] if f]
-    if not garments:
-        raise HTTPException(422, "Cần ít nhất 1 ảnh trang phục.")
+    if len(images) > fashion.MAX_IMAGES:
+        raise HTTPException(422, f"Tối đa {fashion.MAX_IMAGES} ảnh.")
+    garments = [(f"ảnh {i}", f"image{i}", f, 20) for i, f in enumerate(images, 1)]
     cfg, claim = settings_of(fashion.Swap, settings, x_request_id)
-    names = [name for name, *_ in garments]
+    names = [name for _, name, *_ in garments]
     with claims:
         return enqueue(claim, "swap" + cfg.model_dump_json() + json.dumps(names),
                        [("video", "src", video, 100), *garments],

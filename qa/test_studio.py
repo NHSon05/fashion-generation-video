@@ -79,64 +79,35 @@ class StudioUI(unittest.TestCase):
         self.p.goto(self.url)
 
     def open_tryon(self):
+        """Workflow with the VACE model, the only mode the CPU test engine really runs."""
         self.p.goto(self.url)
-        self.p.get_by_role("navigation").get_by_text("VACE", exact=True).click()
+        self.mode("Thay đồ")
+        self.config("Model").select_option("1.3B")
+        self.p.keyboard.press("Escape")
+        return self.p.locator(".composer").get_by_role("button", name="Kiểm tra")
 
     def tearDown(self):
         self.assertEqual(self.errors, [])
 
     def test_next_export_with_fastapi(self):
-        self.open_tryon()
+        run = self.open_tryon()
         page = self.p
         expect(page.locator('script[src*="/_next/static/"]').first).to_be_attached()
         expect(page.locator("html")).to_have_attribute("lang", "vi")
         expect(page.locator(".appbar .badge")).to_contain_text("CPU")
-        fixture = subprocess.check_output([
-            "ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i",
-            "color=pink:s=96x160", "-frames:v", "1", "-c:v", "png", "-f", "image2pipe", "-",
-        ])
-        for key in ("video", "product"):
-            page.locator(f'input[aria-label="Tải {key}"]').set_input_files(
-                {"name": key + ".png", "mimeType": "image/png", "buffer": fixture}
-            )
+        self.pick("Video gốc", "person.png")
+        self.pick("Ảnh sản phẩm", "dress.png")
         with page.expect_response(lambda r: r.url.endswith("/api/jobs")) as submitted:
-            page.get_by_role("button", name="Kiểm tra trên CPU").click()
+            run.click()
         self.assertEqual(submitted.value.status, 202)
         job_id = submitted.value.json()["id"]
-        expect(page.locator(".t-right footer")).to_contain_text("Clip kiểm tra", timeout=25000)
+        expect(page.locator(".n-tryon")).to_contain_text("Tải clip kiểm tra", timeout=25000)
         record = page.request.get(f"{self.url}/api/jobs/{job_id}").json()
         self.assertIs(record["ai"], False)
         self.assertEqual(record["status"], "done")
         video = page.request.get(f"{self.url}/api/jobs/{job_id}/video")
         self.assertEqual(video.headers["content-type"], "video/mp4")
         self.assertIn(b"ftyp", video.body()[:32])
-
-    def test_mask_frame(self):
-        self.open_demo()
-        page = self.p
-        page.get_by_role("button", name="Soi mask", exact=True).click()
-        canvas = page.locator("canvas[aria-label='Vùng thay đồ']")
-        expect(canvas).to_be_visible()
-        page.wait_for_function("""() => {
-          const c = document.querySelector('canvas[aria-label="Vùng thay đồ"]');
-          const pixel = (x,y)=>c.getContext('2d').getImageData(x,y,1,1).data[1];
-          return pixel(c.width/2,c.height/2) > 75 && pixel(1,1) < 15;
-        }""")
-        slider = page.get_by_role("slider", name="Khung hình mask")
-        slider.focus()
-        slider.press("End")
-        expect(canvas).to_have_attribute("data-frame", "17")
-        page.get_by_role("button", name="Đóng lớp mask").click()
-        expect(canvas).to_have_count(0)
-        expect(page.locator(".t-stage video")).to_be_visible()
-
-    def test_workflow_keeps_duration(self):
-        self.open_demo()
-        self.p.locator(".t-slider select").select_option("9")
-        self.p.get_by_role("navigation").get_by_text("Workflow", exact=True).click()
-        expect(self.p.locator(".block")).to_have_count(5)
-        self.p.get_by_role("navigation").get_by_text("VACE", exact=True).click()
-        expect(self.p.locator(".t-slider select")).to_have_value("9")
 
     def png(self, color="pink"):
         return subprocess.check_output([
@@ -149,58 +120,30 @@ class StudioUI(unittest.TestCase):
             {"name": n, "mimeType": "image/png", "buffer": self.png()} for n in names
         ])
 
-    def test_layout_fits_and_inputs_are_checked(self):
-        page = self.p
-        # post_data_buffer is None for multipart blobs, so record FormData in the page.
-        page.add_init_script("""{const f = window.fetch; window.fetch = (u, o) => {
-          if (o?.body instanceof FormData) window.__sent = o.body.getAll('product').map(x => x.name);
-          return f(u, o); }}""")
+    def test_layout_fits(self):
         for width, height in ((390, 844), (1440, 900)):
-            page.set_viewport_size({"width": width, "height": height})
-            self.open_tryon()
-            run = page.get_by_role("button", name="Kiểm tra trên CPU")
-            expect(run).to_be_in_viewport()
+            self.p.set_viewport_size({"width": width, "height": height})
+            expect(self.open_tryon()).to_be_in_viewport()
             self.assertLessEqual(
-                page.evaluate("document.documentElement.scrollWidth"), width,
+                self.p.evaluate("document.documentElement.scrollWidth"), width,
                 f"tràn ngang ở {width} px",
             )
-        status = page.get_by_role("status")
-        page.locator('input[aria-label="Tải product"]').set_input_files(
-            {"name": "notes.txt", "mimeType": "text/plain", "buffer": b"x"}
-        )
-        expect(status).to_contain_text("Chọn ảnh JPG, PNG, WebP")
-        self.pick("Thêm trang phục", *[f"{i}.png" for i in range(8)])
-        expect(page.locator(".t-label small")).to_have_text("8/8")
-        expect(page.get_by_role("button", name="Add Item")).to_be_disabled()
-        self.pick("Thêm trang phục", "9.png")
-        expect(status).to_contain_text("Tối đa 8 ảnh")
-        expect(page.locator(".t-label small")).to_have_text("8/8")
-        self.pick("Tải video", "person.png")
-        page.get_by_title("Chọn 3.png").click()
-        with page.expect_response(lambda r: r.url.endswith("/api/jobs")) as sent:
-            page.get_by_role("button", name="Kiểm tra trên CPU").click()
-        self.assertEqual(sent.value.status, 202)
-        self.assertEqual(page.evaluate("window.__sent"), ["3.png"])
 
     def test_tab_switch_keeps_form(self):
         page = self.p
         self.open_tryon()
-        self.pick("Thêm trang phục", "a.png", "b.png")
-        page.get_by_title("Chọn b.png").click()
-        page.locator(".t-slider select").select_option("9")
-        page.get_by_label("Prompt", exact=True).fill("Váy lụa hồng, giữ nếp gấp")
-        page.get_by_role("button", name="Thông số & vùng sửa").click()
-        page.get_by_label("Seed", exact=True).fill("1234")
+        self.pick("Ảnh sản phẩm", "b.png")
+        page.locator(".composer").get_by_label("Prompt").fill("Váy lụa hồng, giữ nếp gấp")
+        self.config("Số khung hình").select_option("9")
+        self.config("seed").fill("1234")
         nav = page.get_by_role("navigation")
+        expect(nav.get_by_role("button")).to_have_text(["Workflow", "Ảnh → Video", "Kế hoạch"])
+        nav.get_by_text("Kế hoạch", exact=True).click()
         nav.get_by_text("Workflow", exact=True).click()
-        expect(page.locator(".block")).not_to_have_count(0)
-        nav.get_by_text("VACE", exact=True).click()
-        expect(page.locator(".t-slider select")).to_have_value("9")
-        expect(page.get_by_label("Prompt", exact=True)).to_have_value("Váy lụa hồng, giữ nếp gấp")
-        if not page.get_by_label("Seed", exact=True).is_visible():
-            page.get_by_role("button", name="Thông số & vùng sửa").click()
-        expect(page.get_by_label("Seed", exact=True)).to_have_value("1234")
-        expect(page.locator(".t-gallery .picked")).to_have_attribute("title", "Chọn b.png")
+        expect(page.locator(".composer").get_by_label("Prompt")).to_have_value("Váy lụa hồng, giữ nếp gấp")
+        expect(self.config("Số khung hình")).to_have_value("9")
+        expect(self.config("seed")).to_have_value("1234")
+        expect(page.locator(".n-product .tag")).to_contain_text("b.png")
 
     def test_workflow_background_node(self):
         page = self.p
@@ -212,7 +155,8 @@ class StudioUI(unittest.TestCase):
           };""")
         page.goto(self.url)
         page.get_by_role("navigation").get_by_text("Workflow", exact=True).click()
-        page.get_by_label("Model", exact=True).select_option("1.3B")
+        self.mode("Thay đồ")
+        self.config("Model").select_option("1.3B")
         bg = page.locator(".n-background")
         expect(bg).to_be_visible()
         for label, name in [("Video gốc", "person.png"), ("Ảnh sản phẩm", "dress.png"), ("Ảnh nền", "beach.png")]:
@@ -248,7 +192,8 @@ class StudioUI(unittest.TestCase):
           };""")
         page.goto(self.url)
         page.get_by_role("navigation").get_by_text("Workflow", exact=True).click()
-        page.get_by_label("Model", exact=True).select_option("1.3B")
+        self.mode("Thay đồ")
+        self.config("Model").select_option("1.3B")
         expect(page.locator(".block")).to_have_count(5)
         expect(page.locator(".react-flow__edge")).to_have_count(4)
         self.pick("Video gốc", "person.png")
@@ -256,7 +201,7 @@ class StudioUI(unittest.TestCase):
         card = page.locator(".composer")
         expect(card.locator(".refs img")).to_have_count(2)
         card.get_by_label("Prompt").fill("Váy lụa hồng")
-        card.get_by_label("Số khung hình").select_option("9")
+        self.config("Số khung hình").select_option("9")
         with page.expect_response(lambda r: r.url.endswith("/api/jobs")) as sent:
             card.get_by_role("button", name="Kiểm tra").click()
         self.assertEqual(sent.value.status, 202, sent.value.text())
@@ -273,6 +218,18 @@ class StudioUI(unittest.TestCase):
         page.get_by_title("Hoàn tác thao tác với node").click()
         expect(page.locator(".block")).to_have_count(5)
         expect(page.locator(".react-flow__edge")).to_have_count(4)
+
+    def mode(self, name):
+        self.p.get_by_title("Chế độ", exact=True).click()
+        self.p.locator(".modes").get_by_role("button", name=name).click()
+        expect(self.p.locator(".modes")).to_have_count(0)
+
+    def config(self, label):
+        """A field of the settings panel, which opens first when it is closed."""
+        opener = self.p.get_by_title("Cấu hình", exact=True)
+        if opener.get_attribute("aria-expanded") == "false":
+            opener.click()
+        return self.p.locator(".more").get_by_label(label, exact=True)
 
     def open_photos(self):
         """The photos → video flow, recording every form the page sends."""
@@ -318,8 +275,8 @@ class StudioUI(unittest.TestCase):
 
         text = "Người ở ảnh 1 và ảnh 2 đi dạo trên bãi biển ảnh 3"
         prompt.fill(text)
-        page.locator(".editor").get_by_label("Thời lượng").select_option("2")
-        page.get_by_label("FPS").select_option("24")
+        self.config("Thời lượng").select_option("2")
+        self.config("FPS").select_option("24")
         run.click()  # one click goes all the way to the video
         video = page.locator(".n-tryon .output video")
         expect(video).to_be_visible(timeout=30000)
@@ -374,13 +331,11 @@ class StudioUI(unittest.TestCase):
             page.get_by_role("button", name="Quay lại bản trước").click()
         expect(video).to_have_attribute("src", new)
 
-        # The result survives a reload and does not leak into the other tab.
+        # The result survives a reload.
         shown = video.get_attribute("src")
         page.reload()
         expect(video).to_have_attribute("src", shown)
-        expect(page.get_by_label("FPS")).to_have_value("24")
-        page.get_by_role("navigation").get_by_text("VACE", exact=True).click()
-        expect(page.locator(".t-right footer")).not_to_contain_text("Clip kiểm tra")
+        expect(self.config("FPS")).to_have_value("24")
 
     def fake_photos(self, look, lose=lambda route: None):
         """Fake API: look() gives the look record, clip requests are recorded, lose() handles unanswered ones."""
@@ -479,35 +434,66 @@ class StudioUI(unittest.TestCase):
         link = page.get_by_role("link", name="Tải MP4")
         self.assertRegex(link.get_attribute("href"), r"^/api/jobs/[0-9a-f]{32}/video$")
 
-    def test_swap_clothes_on_a_video(self):
+    def test_workflow_new_clothes_on_a_video(self):
         page = self.p
-        page.goto(self.url)
-        nav = page.get_by_role("navigation")
-        nav.get_by_text("Thay đồ", exact=True).click()
-        go = page.locator(".lv:visible").get_by_role("button", name="Thay đồ", exact=True)
-        go.click()
-        expect(page.get_by_role("alert").filter(has_text="Chọn video")).to_be_visible()
+        run = self.open_photos()
+        toast, card = page.locator(".toast"), page.locator(".composer")
+        source = page.locator(".n-source")
+        prompt = page.get_by_label("Prompt", exact=True)
+        prompt.fill("Đi dạo")
+        expect(source).to_have_count(0)
+        self.mode("Thay đồ")
+        expect(source).to_be_visible()
+        expect(self.config("Model")).to_have_value("swap")  # WearAct by default
+        page.keyboard.press("Escape")
+        expect(page.locator(".more")).to_have_count(0)
+        expect(prompt).to_have_value("")  # each mode keeps its own prompt
+        run.click()
+        expect(toast).to_contain_text("video người mẫu")
         with tempfile.TemporaryDirectory() as tmp:
-            walk, shirt = Path(tmp) / "walk.mp4", Path(tmp) / "shirt.png"
+            walk = Path(tmp) / "walk.mp4"
             subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=s=360x640:r=30:d=2",
                             "-pix_fmt", "yuv420p", str(walk)], check=True)
-            subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=pink:s=300x450",
-                            "-frames:v", "1", str(shirt)], check=True)
-            page.get_by_label("Video người mẫu", exact=True).set_input_files(walk)
-            page.get_by_label("Áo", exact=True).set_input_files(shirt)
-            page.get_by_label("Quần hoặc chân váy", exact=True).set_input_files(shirt)
-            page.get_by_role("button", name="Bỏ ảnh Quần hoặc chân váy").click()
-            expect(page.get_by_alt_text("Quần hoặc chân váy đã chọn", exact=True)).to_have_count(0)
-            expect(page.get_by_alt_text("Áo đã chọn", exact=True)).to_be_visible()
-            page.get_by_label("Cả bộ hoặc váy liền", exact=True).set_input_files(shirt)
-            expect(page.get_by_alt_text("Áo đã chọn", exact=True)).to_have_count(0)  # an outfit replaces the top
-            go.click()
-            link = page.get_by_role("link", name="Tải MP4")
-            expect(link).to_be_visible(timeout=30000)
-        href = link.get_attribute("href")
-        page.reload()  # a finished run is still there after a reload
-        nav.get_by_text("Thay đồ", exact=True).click()
-        expect(link).to_have_attribute("href", href)
+            page.locator('input[aria-label="Video người mẫu"]').set_input_files(walk)
+            run.click()
+            expect(toast).to_contain_text("ảnh trang phục")
+            self.photo("Ảnh 1", "shirt.png")
+            self.photo("Ảnh 3", "shoes.png")
+            expect(card.locator(".refs video")).to_have_count(1)
+            expect(card.locator(".refs small")).to_have_text(["Video", "1", "2"])
+            prompt.fill("Mặc áo ảnh 3")
+            run.click()
+            expect(toast).to_contain_text("mới có 2 ảnh")
+            prompt.fill("Mặc áo ảnh 1, giày ảnh 2")
+            self.config("Thời lượng").select_option("30")
+            run.click()
+            video = page.locator(".n-tryon .output video")
+            expect(video).to_be_visible(timeout=30000)
+            expect(run).to_have_text("Tạo bản khác")
+            url, form = page.evaluate("window.__sent")[0]
+            self.assertEqual(url, "/api/swaps")
+            self.assertEqual(json.loads(form[0][1]), {"prompt": "Mặc áo ảnh 1, giày ảnh 2", "seed": 42, "seconds": 30})
+            self.assertEqual(form[1:], [["video", "walk.mp4"], ["images", "shirt.png"], ["images", "shoes.png"]])
+            expect(page.get_by_label("Muốn sửa gì?")).to_have_count(0)  # that is for pictures
+
+            # The other mode keeps its prompt and cards, and never takes this result for its own.
+            self.mode("Tạo video")
+            expect(source).to_have_count(0)
+            expect(prompt).to_have_value("Đi dạo")
+            expect(run).to_have_text("Tạo video")
+            expect(page.locator(".n-tryon")).to_contain_text("của cấu hình trước")
+            first = video.get_attribute("src")
+            run.click()
+            expect(video).not_to_have_attribute("src", first, timeout=30000)
+            page.get_by_role("button", name="Quay lại bản trước").click()
+            expect(video).to_have_attribute("src", first)
+            expect(prompt).to_have_value("Đi dạo")
+        self.mode("Thay đồ")
+        page.reload()  # mode, settings and the finished video survive a reload
+        expect(video).to_have_attribute("src", first)
+        expect(source).to_be_visible()
+        expect(self.config("Thời lượng")).to_have_value("30")
+        expect(prompt).to_have_value("Mặc áo ảnh 1, giày ảnh 2")
 
     def test_jobs_go_on_in_the_background(self):
         page, key = self.p, "a" * 32
@@ -551,10 +537,10 @@ class StudioUI(unittest.TestCase):
         expect(page.locator(".n-tryon")).to_be_visible()
 
     def ready(self):
-        self.open_tryon()
-        self.pick("Tải video", "person.png")
-        self.pick("Tải product", "dress.png")
-        return self.p.get_by_role("button", name="Kiểm tra trên CPU")
+        run = self.open_tryon()
+        self.pick("Video gốc", "person.png")
+        self.pick("Ảnh sản phẩm", "dress.png")
+        return run
 
     def fake_job(self, record):
         self.p.route("**/api/jobs", lambda r: r.fulfill(status=202, json={"id": "fake"}))
@@ -578,14 +564,32 @@ class StudioUI(unittest.TestCase):
         self.assertEqual(len(seen), 2)
         self.assertTrue(seen[0])
         self.assertEqual(seen[0], seen[1])
-        expect(page.locator(".t-right footer")).to_contain_text("Clip kiểm tra", timeout=25000)
+        expect(page.locator(".n-tryon")).to_contain_text("Tải clip kiểm tra", timeout=25000)
+
+    def test_too_big_file_is_refused_before_upload(self):
+        page = self.p
+        self.open_tryon()
+        page.evaluate("""() => {
+          const pick = (label, type, mb) => {
+            const d = new DataTransfer();
+            d.items.add(new File([new Uint8Array(mb * 1024 ** 2 + 1)], label + mb, {type}));
+            const i = document.querySelector(`input[aria-label="${label}"]`);
+            i.files = d.files;
+            i.dispatchEvent(new Event('change', {bubbles: true}));
+          };
+          pick('Video gốc', 'video/mp4', 99);
+          pick('Ảnh sản phẩm', 'image/png', 15);
+        }""")
+        expect(page.get_by_role("status")).to_contain_text("Ảnh sản phẩm15 nặng 16 MiB, tối đa 15 MiB")
+        expect(page.locator(".n-video .tag")).to_contain_text("Video gốc99")
+        expect(page.locator(".n-product .tag")).to_have_count(0)
 
     def test_states_missing_input(self):
         page = self.p
-        self.open_tryon()
+        run = self.open_tryon()
         posts = []
         page.on("request", lambda r: r.method == "POST" and posts.append(r.url))
-        page.get_by_role("button", name="Kiểm tra trên CPU").click()
+        run.click()
         expect(page.get_by_role("status")).to_contain_text("Hãy chọn")
         self.assertEqual(posts, [])
 
@@ -596,10 +600,9 @@ class StudioUI(unittest.TestCase):
         posts = []
         page.on("request", lambda r: r.method == "POST" and posts.append(r.url))
         run.click()
-        locked = page.locator(".t-run > button:not(.t-icon)")
+        locked = page.get_by_title("Ctrl / Cmd + Enter")
         expect(locked).to_be_disabled()
         expect(locked).to_have_text("Đang tải tệp")
-        expect(page.locator(".t-status")).to_have_class("t-status running")
         locked.click(force=True)
         self.assertEqual(len(posts), 1)
 
@@ -612,16 +615,15 @@ class StudioUI(unittest.TestCase):
         page.keyboard.press("Enter")
         expect(page.get_by_role("status")).to_contain_text("Máy đang chạy một tác vụ khác.")
         expect(run).to_be_enabled()
-        expect(page.locator(".t-right footer")).not_to_contain_text("Kết quả AI")
+        expect(page.locator(".n-tryon")).not_to_contain_text("Tải MP4 AI")
 
     def test_states_gpu_failure(self):
         page = self.p
         run = self.ready()
         self.fake_job({"status": "failed", "ai": True, "error": "CUDA out of memory"})
         run.click()
-        expect(page.locator(".t-status")).to_have_text("Error")
-        expect(page.get_by_role("status")).to_contain_text("CUDA out of memory")
-        expect(page.locator(".t-right footer")).not_to_contain_text("Kết quả AI")
+        expect(page.locator(".n-tryon")).to_contain_text("Tác vụ lỗi · CUDA out of memory")
+        expect(page.locator(".n-tryon")).not_to_contain_text("Tải MP4 AI")
         expect(run).to_be_enabled()
 
     def test_states_cpu_result_is_not_ai(self):
@@ -629,9 +631,9 @@ class StudioUI(unittest.TestCase):
         run = self.ready()
         self.fake_job({"status": "done", "ai": False})
         run.click()
-        footer = page.locator(".t-right footer")
-        expect(footer).to_contain_text("Clip kiểm tra · chưa thay đồ")
-        expect(footer).not_to_contain_text("Kết quả AI")
+        card = page.locator(".n-tryon")
+        expect(card).to_contain_text("Tải clip kiểm tra · chưa thay đồ")
+        expect(card).not_to_contain_text("Tải MP4 AI")
 
     def test_plan(self):
         self.open_demo()

@@ -228,15 +228,15 @@ class FashionApiTest(unittest.TestCase):
         self.assertIn("Qwen 20 42", (self.root / look["id"] / "worker.log").read_text())
         self.assertIn("LowNoise 20 / 20", (self.root / clip["id"] / "worker.log").read_text())
 
-    def swap(self, seconds=3, source="walk.mp4", settings=None, **garments):
+    def swap(self, *garments, seconds=3, source="walk.mp4", settings=None):
         walk = self.folder / "walk.mp4"
         if not walk.exists():
             subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=s=360x640:r=30:d=4",
                             "-f", "lavfi", "-i", "sine=d=4", "-pix_fmt", "yuv420p", str(walk)], check=True)
             subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(walk), "-t", "0.5", "-an",
                             str(self.folder / "short.mp4")], check=True)
-        files = {"video": (source, (self.folder / source).read_bytes())}
-        files |= {k: (v, (self.folder / v).read_bytes()) for k, v in garments.items()}
+        files = [("video", (source, (self.folder / source).read_bytes()))]
+        files += [("images", (name, (self.folder / name).read_bytes())) for name in garments]
         return self.client.post("/api/swaps", files=files,
                                 data={"settings": json.dumps({"seconds": seconds, **(settings or {})})})
 
@@ -245,17 +245,24 @@ class FashionApiTest(unittest.TestCase):
                                         "csv=p=0", str(self.root / key / "result.mp4")], text=True).split()
 
     def test_swap_inputs_and_cpu_stand_in(self):
-        for r in (self.swap(), self.swap(top="dress.png", outfit="dress.png"), self.swap(seconds=60, top="dress.png")):
+        for r in (self.swap(), self.swap(*["dress.png"] * 7), self.swap("dress.png", seconds=60)):
             self.assertEqual(r.status_code, 422)
-        for bad in (dict(source="dress.png"), dict(source="short.mp4"), dict(top="tiny.png")):
-            job = self.wait(self.swap(**{"top": "dress.png", **bad}).json()["id"])
-            self.assertEqual((job["status"], job["kind"]), ("failed", "media"), bad)
-        job = self.wait(self.swap(top="dress.png").json()["id"])
+        for image, source in (("dress.png", "dress.png"), ("dress.png", "short.mp4"), ("tiny.png", "walk.mp4")):
+            job = self.wait(self.swap(image, source=source).json()["id"])
+            self.assertEqual((job["status"], job["kind"]), ("failed", "media"), (image, source))
+        job = self.wait(self.swap("dress.png", seconds=30).json()["id"])  # longer than the video: all of it
         self.assertEqual((job["status"], job["kind"], job["ai"]), ("done", "swap", False), job.get("error"))
         out = self.root / job["id"] / "result.mp4"
-        self.assertEqual((media.probe(out)[:2], media.frames(out)), ((480, 832), 72))
+        self.assertEqual((media.probe(out)[:2], media.frames(out)), ((480, 832), 96))
         self.assertEqual(self.codecs(job["id"]), ["video", "audio"])  # the clip keeps its sound
         self.assertEqual(self.client.get(f"/api/jobs/{job['id']}/video").status_code, 200)
+
+    def test_swap_prompt_names_every_image(self):
+        text = fashion.swap_prompt(3, "Mặc áo ở Ảnh 1 và quần [image3], ảnh 2 người giữ nguyên.")
+        self.assertIn("Mặc áo ở [image1] và quần [image3], ảnh 2 người giữ nguyên.", text)
+        self.assertIn("garment in [image2]", text)  # not mentioned, so it gets the standard line
+        self.assertNotIn("garment in [image1]", text)
+        self.assertNotIn("Garment details", text)
 
     def test_swap_engine_with_stand_in_worker(self):
         """Real fashion.swap and worker(), with a tiny script in place of WearAct."""
@@ -267,18 +274,18 @@ class FashionApiTest(unittest.TestCase):
         with patch.object(service, "ENGINE", "fashion"), patch.object(fashion, "WEARACT_SRC", script), \
                 patch.object(fashion, "wearact", lambda report: ({}, self.root)), \
                 patch.dict("os.environ", FASHION_ROOT=str(self.root), FASHION_PYTHON=sys.executable):
-            job = self.wait(self.swap(top="dress.png", bottom="person.png",
-                                      settings={"note": "pink silk"}).json()["id"])
+            job = self.wait(self.swap("dress.png", "person.png",
+                                      settings={"prompt": "pink silk"}).json()["id"])
             # Sound FFmpeg cannot read must stop the job before the GPU run, not throw its result away.
             raw = (self.folder / "walk.mp4").read_bytes()
             (self.folder / "mute.mp4").write_bytes(raw.replace(b"mp4a", b"zzzz").replace(b"esds", b"free"))
-            broken = self.wait(self.swap(source="mute.mp4", top="dress.png").json()["id"])
+            broken = self.wait(self.swap("dress.png", source="mute.mp4").json()["id"])
         self.assertEqual((broken["status"], broken["kind"]), ("failed", "media"))
         self.assertFalse((self.root / broken["id"] / "worker.log").exists())
         self.assertEqual(self.codecs(job["id"]), ["video", "audio"])
         self.assertEqual((job["status"], job["ai"]), ("done", True), job.get("error"))
         log = (self.root / job["id"] / "worker.log").read_text()
-        for text in ("480 832 24 42 2", "upper-body garment", "bottoms", "[image2]", "Garment details: pink silk."):
+        for text in ("480 832 24 42 2", "garment in [image1]", "garment in [image2]", "Garment details: pink silk."):
             self.assertIn(text, log)
 
     def test_worker_log_kept_when_model_fails(self):

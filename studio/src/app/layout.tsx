@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import "@xyflow/react/dist/style.css";
 import "../style.css";
-import "../tryon.css";
 
 export const metadata: Metadata = {
   title: "Fashion Video AI · Studio",

@@ -6,7 +6,7 @@ Studio một người dùng. **Hướng chính:** tab Ảnh → Video, từ ản
 
 ## Frontend Next.js
 
-Nhánh `feat/nextjs-studio` kế thừa giao diện và kiểm thử của `feat/ui-first-tdd`. Next.js 16 App Router dùng React 19, TypeScript và React Flow. `studio/src/app/layout.tsx` nạp CSS, `studio/src/app/page.tsx` mở `Studio.tsx` trong trình duyệt để truy cập video, canvas và localStorage. Ba tab dùng chung một cây trạng thái.
+Nhánh `feat/nextjs-studio` kế thừa giao diện và kiểm thử của `feat/ui-first-tdd`. Next.js 16 App Router dùng React 19, TypeScript và React Flow. `studio/src/app/layout.tsx` nạp CSS, `studio/src/app/page.tsx` mở `Studio.tsx` trong trình duyệt để truy cập video, canvas và localStorage. Các tab dùng chung một cây trạng thái.
 
 `make build` chạy `next build`, xuất tệp tĩnh vào `studio/dist`. FastAPI phục vụ cả giao diện và `/api` ở cùng địa chỉ. Bản ZIP đã có sẵn thư mục này, máy chạy ứng dụng chỉ cần Python và FFmpeg. Mở Studio qua HTTP để nạp đúng các tệp `/_next/static`.
 
@@ -23,8 +23,6 @@ Chỉ `make dev-api` cho phép nguồn trang web ở cổng 3000 gửi job qua p
 
 Nhánh `feat/ui-first-tdd` tách từ `main` ở `7734a62`. Dùng tab **Kế hoạch** để xem 5 sprint, kiến trúc, lựa chọn model và quy trình TDD. Bấm vào tiêu đề từng task để xem ca thử, thay đổi tối thiểu, bước tái cấu trúc và tiêu chí nghiệm thu. Tiến độ duyệt lưu ở trình duyệt, có thể xuất CSV. Bảng bắt đầu ở 0/20 để người duyệt tự xác nhận, kể cả các chức năng đã có mã.
 
-- Bản HTML riêng có video mẫu. Chọn **Thử video váy hồng → Soi mask** và kéo thanh khung hình. Màu xanh là vùng sửa dự kiến. Thử đổi sang **Workflow** rồi quay lại để kiểm tra tham số.
-- Bản repo mở form trống. Nhập MP4, chuyển sang chế độ mask video ở phần vùng sửa, nạp MP4 mask cùng kích thước rồi bấm **Soi mask**. Việc xem ở trình duyệt lấy mẫu theo mốc thời gian 16 fps, có thể chênh một khung khi trình duyệt và FFmpeg giải mã nguồn có tốc độ khung hình biến đổi. Kiểm tra lại trên clip đã chuẩn hóa trước khi đánh giá GPU.
 - Kế hoạch hiện hành nằm ở `studio/public/plan.html`. Tài liệu `docs/plan.html` lưu phiên bản kế hoạch trước. Mốc đầu tiên dùng Wan 2.1 VACE 1.3B trong môi trường thử nghiệm. Chưa kiểm chứng VRAM hoặc chất lượng của pipeline này trên GPU thật.
 
 ### Chạy test giao diện
@@ -67,27 +65,26 @@ Mở [Studio trên máy này](http://127.0.0.1:8000). Lệnh `make run` luôn t�
 
 ## Thay đồ trên video (WearAct)
 
-Tab **Thay đồ**: tải video người mẫu (MP4 hoặc MOV) và ảnh áo, quần hoặc cả bộ, bấm **Thay đồ**. Kết quả là chính video đó với trang phục mới, giữ âm thanh gốc. Không cần mask. Lấy 3, 5, 10 hoặc 15 giây đầu, 24 fps, khung hình cắt về cỡ 480p gần nhất. Mô tả trang phục bằng tiếng Anh là tùy chọn, dạng prompt mà WearAct đã được thử.
+Trong **Workflow**, đổi ô chế độ dưới khung nhập từ **Tạo video** sang **Thay đồ**. Model, thời lượng và seed nằm trong nút cấu hình bên cạnh. Model mặc định là WearAct; VACE nằm cùng danh sách. Chọn video ở thẻ **Video người mẫu** (MP4 hoặc MOV) và 1–6 ảnh trang phục bất kỳ ở các thẻ **Ảnh 1, 2, 3…**, rồi bấm **Thay đồ**. Mọi ảnh đang nối đều được coi là trang phục, nên hãy xóa dây của ảnh người hoặc ảnh nền. Kết quả là chính video đó với trang phục mới, giữ âm thanh gốc. Không cần mask. Lấy 3, 5, 10, 15, 20 hoặc 30 giây đầu, 24 fps, khung hình cắt về cỡ 480p gần nhất. Prompt là tùy chọn, gọi ảnh theo số, ví dụ "mặc áo ở ảnh 1 và quần ở ảnh 2"; WearAct được thử với prompt tiếng Anh.
 
 - **Giấy phép:** [WearAct-480p](https://github.com/TaobaoTmall-AlgorithmProducts/wearact) là CC BY-NC-ND 4.0, **không dùng cho mục đích thương mại**. Repo này không chứa mã của họ: máy GPU tự tải ở commit ghim và chạy nguyên bản.
-- **Chạy thật:** cần engine A100 ở [notebook Colab](notebooks/fashion-colab-a100.ipynb). Đặt `MODE = "swap"` ở ô 1 để chỉ tải 24,2 GB. Trên Mac, tab này chỉ mô phỏng: trả lại video gốc đã cắt (`ai=false`).
+- **Chạy thật:** cần engine A100 ở [notebook Colab](notebooks/fashion-colab-a100.ipynb). Đặt `MODE = "swap"` ở ô 1 để chỉ tải 24,2 GB. Trên Mac, chế độ này chỉ mô phỏng: trả lại video gốc đã cắt (`ai=false`).
 - **Chưa kiểm chứng:** thời gian, VRAM và chất lượng trên A100. Benchmark của WearAct chỉ thử 1 ảnh trang phục mỗi lần, nên áo + quần cùng lúc có thể kém ổn định hơn.
 
 ## Tiến trình và chạy ngầm
 
 Tác vụ chạy trên máy chủ, nên đổi tab hoặc tải lại trang không làm nó dừng. Chấm vàng cạnh tên tab là đang chạy, chấm xanh là có kết quả mới. Thanh tiến trình hiện % thật của bước đang làm (tải model, rồi các bước hoặc khung hình của model). Lúc nạp model và hoàn thiện video không có số liệu, nên thanh chỉ báo đang chạy. Giữ tab notebook Colab mở: khi Colab ngắt phiên, tác vụ dừng thật.
 
-## Tab VACE
+## VACE trong Workflow
 
-- Kéo thả ảnh PNG, JPG, WebP hoặc MP4 vào ô đầu tiên, hay dán URL HTTPS rồi nhấn Enter. Trình duyệt chỉ lấy tệp từ nguồn hỗ trợ CORS. Tối đa 15 MiB mỗi ảnh và 100 MiB mỗi MP4.
-- Add Item lưu tối đa tám ảnh trong phiên. Chọn một ảnh trước khi chạy. Prompt Enhancer áp dụng mẫu văn bản cục bộ, không gọi dịch vụ ngoài. Nếu bỏ trống, hệ thống sử dụng mô tả mặc định yêu cầu giữ người và nền.
-- Duration hỗ trợ 9, 17 hoặc 49 khung ở 16 fps. Ảnh tĩnh được lặp lại thành clip, không tự tạo chuyển động từ ảnh. Mở Thông số & vùng sửa để đặt mask hoặc thay đổi seed và số bước.
-- Form / JSON chỉnh workflow Studio v1. Preview / JSON phía phải cho xem tệp và thông tin tác vụ. Mỗi job tạo tối đa một MP4. Phần mềm chỉ hiện Generate khi đã chọn backend ComfyUI.
-- Studio khởi động với biểu mẫu trống. Dùng ảnh và video bạn có quyền xử lý.
+- Ở **Workflow**, đổi chế độ sang **Thay đồ** rồi chọn model VACE trong nút cấu hình. Thẻ **Video gốc** nhận MP4 hoặc ảnh, thẻ **Ảnh sản phẩm** nhận một ảnh trang phục. Tối đa 15 MiB mỗi ảnh và 100 MiB mỗi MP4.
+- Vùng sửa nằm ở thẻ **Vùng cố định**, hoặc bấm **Dùng video mask** để nạp mask MP4 cùng kích thước.
+- Thời lượng là 9, 17 hoặc 49 khung ở 16 fps. Ảnh tĩnh được lặp lại thành clip, không tự tạo chuyển động từ ảnh.
+- Bỏ trống prompt thì hệ thống dùng mô tả mặc định yêu cầu giữ người và nền. Dùng ảnh và video bạn có quyền xử lý.
 
 ## Trình dựng kiểu ComfyUI
 
-Trang `/` mở Workflow, là trình dựng node. Mở tab Kế hoạch để xem sprint, kiến trúc, điều kiện thuê GPU và cách áp dụng TDD. Chọn VACE để chỉnh mask và xem dữ liệu. Nhấp đúp lên nền hoặc bấm Node để tìm trong thư viện. Chọn một node có sẵn để phóng tới nó. F để vừa màn hình, Ctrl / Cmd + Z hoàn tác thay đổi node và dây, Ctrl / Cmd + S lưu tệp JSON. Tệp Studio v1 không phải định dạng ComfyUI JSON. API biên dịch đồ thị hợp lệ thành các node xử lý trước khi gửi ComfyUI.
+Trang `/` mở Workflow, là trình dựng node. Mở tab Kế hoạch để xem sprint, kiến trúc, điều kiện thuê GPU và cách áp dụng TDD. Nhấp đúp lên nền hoặc bấm Node để tìm trong thư viện. Chọn một node có sẵn để phóng tới nó. F để vừa màn hình, Ctrl / Cmd + Z hoàn tác thay đổi node và dây, Ctrl / Cmd + S lưu tệp JSON. Tệp Studio v1 không phải định dạng ComfyUI JSON. API biên dịch đồ thị hợp lệ thành các node xử lý trước khi gửi ComfyUI.
 
 ## 1. Phát triển và kiểm thử
 
