@@ -1,194 +1,358 @@
-# Fashion Video AI · Studio 0.3
+# Fashion Video AI Studio
 
-Studio một người dùng. **Hướng chính:** tab Ảnh → Video, từ ảnh người mẫu và ảnh trang phục tạo ảnh thử đồ bằng Qwen-Image-Edit-2511, duyệt rồi tạo video bằng Wan2.2 I2V A14B trên Colab A100 ([cách chạy](#ảnh--video-trên-colab-a100)). **Phương án phụ:** thay trang phục trên video gốc bằng VACE và trình dựng workflow kéo thả. Tải kết quả qua trình duyệt. Không cần cài model lên Mac.
+A web studio for making **AI fashion videos** from model photos, garment photos or an existing video. Pick images, write a prompt, review the result, then download the MP4. Models run on a rented GPU (Colab A100 or a Vast.ai machine). Your Mac only needs a browser; no models are installed locally.
 
-[Kiến trúc ban đầu](docs/architecture.md) · [Đặc tả MVP](specs/001-video-tryon/spec.md) · [Mốc triển khai](specs/001-video-tryon/tasks.md) · [Notebook A100](notebooks/fashion-colab-a100.ipynb)
+> **Status:** single-user MVP. Every flow is covered by CPU tests. Timing, VRAM and quality numbers on real GPUs are still being collected. See [milestones](specs/001-video-tryon/tasks.md).
 
-## Frontend Next.js
+[Architecture](docs/architecture.md) · [MVP spec](specs/001-video-tryon/spec.md) · [Colab A100 notebook](notebooks/fashion-colab-a100.ipynb) · **Kế hoạch** (Plan) tab inside the Studio
 
-Nhánh `feat/nextjs-studio` kế thừa giao diện và kiểm thử của `feat/ui-first-tdd`. Next.js 16 App Router dùng React 19, TypeScript và React Flow. `studio/src/app/layout.tsx` nạp CSS, `studio/src/app/page.tsx` mở `Studio.tsx` trong trình duyệt để truy cập video, canvas và localStorage. Các tab dùng chung một cây trạng thái.
+The Studio UI is in Vietnamese. Button and tab names below are quoted as they appear, with an English gloss.
 
-`make build` chạy `next build`, xuất tệp tĩnh vào `studio/dist`. FastAPI phục vụ cả giao diện và `/api` ở cùng địa chỉ. Bản ZIP đã có sẵn thư mục này, máy chạy ứng dụng chỉ cần Python và FFmpeg. Mở Studio qua HTTP để nạp đúng các tệp `/_next/static`.
+---
 
-### Sửa frontend trên Mac
+## Screenshots
 
-Sau `make setup PYTHON=python3.12`, mở hai terminal ở thư mục gốc.
+The screenshots below were taken in CPU simulation mode. Illustrated placeholders stand in for the model photos, so no real person appears; the "result" is the unchanged input because no AI model runs on a CPU.
 
-1. Chạy `make dev-api` để mở API CPU trên cổng 8000.
-2. Chạy `make dev-ui` rồi mở [Next.js trên cổng 3000](http://127.0.0.1:3000). Next.js chuyển tiếp các yêu cầu `/api` sang FastAPI. Dùng đúng địa chỉ 127.0.0.1 và hai cổng này để gửi tệp.
+**Workflow · Create video:** images 1–3 are wired into the result card. The prompt refers to them by number. Below the result you can type a correction ("Sửa ảnh") before approving the video.
 
-Chỉ `make dev-api` cho phép nguồn trang web ở cổng 3000 gửi job qua proxy. `make run` và `make gpu` phục vụ trực tiếp bản build ở cổng 8000. Sau khi sửa mã, chạy lại `make build` trước khi dùng bản tĩnh.
+![Workflow tab in Create video mode: three image cards, the prompt box and the result card](docs/images/workflow-create-video.png)
 
-## Bản phát triển UI và kế hoạch TDD
+**Workflow · Outfit swap (Thay đồ):** a model video plus garment images go to WearAct. The output is the same video wearing the new outfit.
 
-Nhánh `feat/ui-first-tdd` tách từ `main` ở `7734a62`. Dùng tab **Kế hoạch** để xem 5 sprint, kiến trúc, lựa chọn model và quy trình TDD. Bấm vào tiêu đề từng task để xem ca thử, thay đổi tối thiểu, bước tái cấu trúc và tiêu chí nghiệm thu. Tiến độ duyệt lưu ở trình duyệt, có thể xuất CSV. Bảng bắt đầu ở 0/20 để người duyệt tự xác nhận, kể cả các chức năng đã có mã.
+![Workflow tab in Outfit swap mode: a model video card, garment cards and the WearAct result](docs/images/workflow-outfit-swap.png)
 
-- Kế hoạch hiện hành nằm ở `studio/public/plan.html`. Tài liệu `docs/plan.html` lưu phiên bản kế hoạch trước. Mốc đầu tiên dùng Wan 2.1 VACE 1.3B trong môi trường thử nghiệm. Chưa kiểm chứng VRAM hoặc chất lượng của pipeline này trên GPU thật.
+**Ảnh → Video (Image → Video):** three steps from left to right: make the try-on image, approve it, then make the video.
 
-### Chạy test giao diện
+![Image to Video tab: try-on image, approval and video columns](docs/images/image-to-video.png)
 
-Sau khi cài môi trường Python và Node bằng `make setup`, chạy
+---
 
-```sh
-make install-ui-test
-make test-ui
-make check
+## 1. What the system does
+
+| Feature                                               | Input                                                                                                               | Output                                                                               | Models                                 |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | -------------------------------------- |
+| **Create video** (Workflow tab, default)              | 1–6 images and one prompt, e.g. "the person in image 1 wears the dress in image 2, walking on the beach in image 3" | A composed image to review and correct by prompt, then a 1–5 s video at 16/24/32 fps | Qwen-Image-Edit-2511 → Wan2.2 I2V A14B |
+| **Outfit swap on video** (Workflow, **Thay đồ** mode) | A model video (MP4/MOV) and 1–6 garment images                                                                      | The same video wearing the new outfit, motion and audio kept                         | WearAct-480p (default) or Wan 2.1 VACE |
+| **Image → Video** (**Ảnh → Video** tab)               | A model photo and a garment photo                                                                                   | A try-on image to approve, then a video                                              | Qwen-Image-Edit-2511 → Wan2.2 I2V A14B |
+
+On a Mac without a GPU, all three features run as a **CPU simulation** (`ai=false`), so you can check the flow, the UI and your input files before renting a GPU.
+
+---
+
+## 2. System overview
+
+```mermaid
+flowchart LR
+    subgraph User["Your computer"]
+        B["Browser<br/>Studio (Next.js)"]
+    end
+
+    subgraph GPU["GPU machine: Colab A100 or Vast.ai"]
+        API["FastAPI · gpu/app.py<br/>one job at a time"]
+        FF["FFmpeg<br/>check and normalize media"]
+        ST[("STUDIO_DATA/{id}/<br/>record.json · look.png<br/>result.mp4 · worker.log")]
+        subgraph ENG["fashion engine · gpu/fashion.py"]
+            Q["Qwen-Image-Edit-2511<br/>compose / correct image"]
+            W["Wan2.2 I2V A14B<br/>image → video"]
+            WA["WearAct-480p<br/>outfit swap on video"]
+        end
+        HF[("Downloaded models<br/>pinned revision + SHA-256")]
+    end
+
+    HFHub["Hugging Face / GitHub<br/>public model sources"]
+
+    B -- "Colab private proxy<br/>or SSH tunnel :8001" --> API
+    API --> FF
+    API --> ST
+    API -- "own subprocess" --> Q
+    API -- "own subprocess" --> W
+    API -- "kept loaded on GPU" --> WA
+    Q & W & WA --> HF
+    HFHub -. "parallel download,<br/>resumes on failure" .-> HF
 ```
 
-Test Playwright dùng Chromium, FFmpeg có bộ mã hóa libvpx-vp9 và video tổng hợp. Có thể đặt `CHROMIUM_PATH` nếu dùng trình duyệt riêng. CI chạy các test CPU và trình duyệt trên bản xuất Next.js. Test chạy FastAPI tạm trên loopback và không gửi job đến GPU.
+**Components:**
 
-### Bằng chứng TDD
+- **Studio:** a Next.js 16, React 19 and React Flow UI, exported as a static site to `studio/dist`. It has three tabs:
+  - **Workflow:** a ComfyUI-style node editor.
+  - **Ảnh → Video** (Image → Video).
+  - **Kế hoạch** (Plan).
 
-Ở commit `5a9c5f2` test tìm nút Soi mask và test tìm 5 sprint thất bại trên giao diện cũ. Test đổi tab giữ 9 frame đã đạt, đóng vai trò kiểm tra hồi quy. Commit `16bb1ca` thêm lớp phủ và tách phần giải mã, vẽ ra `MaskReview.tsx`. Bản kế tiếp thêm bảng sprint, xuất CSV và lưu checklist. Commit `b91e338` thêm test kiểm tra tài nguyên Next.js, tải ảnh thật qua API CPU và nhận lại MP4. Chạy `make test-ui` để xác nhận cả bốn hành vi.
+  FastAPI serves these files itself, so the GPU machine needs no Node.js.
 
-## Bắt đầu trên Mac
+- **API:** FastAPI runs as one process with one job at a time and returns 409 when busy. It accepts files, checks them with FFmpeg, writes job state to `record.json`, and serves the image or MP4.
+- **Engine:** chosen at startup from environment variables.
+  - `fashion` when `FASHION_ROOT` is set: Qwen, Wan, WearAct.
+  - `comfy` when `COMFY_ROOT` is set: VACE through ComfyUI.
+  - `check` when neither is set: CPU simulation.
+- **Workers:** each model runs in its own Python subprocess, with pinned libraries in a separate folder.
+  - Logs go to `worker.log`, which is kept even when a job fails.
+  - Each run has a time limit (`FASHION_LIMIT_MIN`, default 60 minutes).
+  - WearAct stays loaded on the GPU between outfit swaps.
 
-Cần Make, Python 3.11 hoặc 3.12, FFmpeg có libx264 và ffprobe. Nếu dùng Homebrew, có thể cài bằng `brew install python@3.12 ffmpeg`. Chạy lệnh tại thư mục chứa Makefile. Nếu `python3` đã là 3.11 hoặc 3.12, có thể bỏ `PYTHON=python3.12`.
+---
 
-**Gói ZIP** có sẵn giao diện đã build và lịch sử Git. Giải nén rồi chạy
+## 3. Create video flow: many images → composed image → video
 
-```sh
-cd fashion-video-ai
-make install-api PYTHON=python3.12
-make run
+```mermaid
+flowchart TD
+    A["Pick 1–6 images<br/>image 1, image 2… in picking order"] --> P["Write a prompt<br/>refer to images by number"]
+    P --> L["POST /api/looks<br/>Qwen composes the image"]
+    L --> R{"Happy with it?"}
+    R -- "Not yet" --> E["Describe the fix<br/>POST /api/looks/{id}/edits"]
+    E --> R
+    R -- "Go back" --> V["Previous version<br/>(last 20 kept)"]
+    V --> R
+    R -- "Approve" --> C["POST /api/looks/{id}/clips<br/>Wan2.2 renders at 16 fps"]
+    C --> I{"fps > 16?"}
+    I -- "Yes" --> M["FFmpeg interpolates to 24/32 fps"]
+    I -- "No" --> O["result.mp4"]
+    M --> O
+    O --> D["Watch and download the MP4"]
 ```
 
-**Phát triển từ Git** cần thêm Node.js 22.12+ hoặc 24 và npm. Trong thư mục dự án, chạy
+- If you only change the motion, length, fps or quality, the Studio reuses the approved image and only reruns Wan.
+- Wan caches each sampling step. If the API stops mid-run, rerunning with the same image and settings continues from the saved steps.
 
-```sh
-make setup PYTHON=python3.12
-make check
-make run
+| Quality | Size      | Frames (16 fps) | Wan steps |
+| ------- | --------- | --------------- | --------- |
+| `test`  | 320 × 480 | 17              | 14        |
+| `3s`    | 320 × 480 | 49              | 20        |
+| `3s_HQ` | 480 × 720 | 49              | 30        |
+
+Choosing a length of 1–5 seconds overrides the quality level's frame count: frames = 16 × seconds + 1.
+
+---
+
+## 4. Outfit swap on video
+
+```mermaid
+flowchart LR
+    V["Model video<br/>MP4 / MOV ≤ 100 MiB"] --> S["POST /api/swaps"]
+    G["1–6 garment images"] --> S
+    T["Optional prompt<br/>'top from image 1, trousers from image 2'"] --> S
+    S --> C["Take the first 3/5/10/15/20/30 s<br/>24 fps, nearest 480p size"]
+    C --> W["WearAct-480p<br/>(kept loaded on GPU)"]
+    W --> O["New video, original audio kept"]
 ```
 
-Mở [Studio trên máy này](http://127.0.0.1:8000). Lệnh `make run` luôn tắt tích hợp ComfyUI cho phiên đó. Chọn clip có người đứng giữa, ảnh sản phẩm và vùng sửa rồi bấm **Kiểm tra workflow**. Kết quả CPU là clip nguồn đã chuẩn hóa. Chỉ chế độ GPU mới thay được trang phục.
+- No mask is needed. "image 2" (or "ảnh 2") in the prompt becomes WearAct's `[image2]`.
+- **License:** [WearAct-480p](https://github.com/TaobaoTmall-AlgorithmProducts/wearact) is **CC BY-NC-ND 4.0, non-commercial only**. This repo does not contain their code: the GPU machine downloads it at a pinned commit and runs it unchanged. Commercial use needs a different model, for example Wan2.2-Animate (Apache 2.0).
+- Choosing a VACE model in the settings button switches to the ComfyUI flow with a mask. See [section 10](#10-secondary-path-vace-through-comfyui).
 
-## Thay đồ trên video (WearAct)
+---
 
-Trong **Workflow**, đổi ô chế độ dưới khung nhập từ **Tạo video** sang **Thay đồ**. Model, thời lượng và seed nằm trong nút cấu hình bên cạnh. Model mặc định là WearAct; VACE nằm cùng danh sách. Chọn video ở thẻ **Video người mẫu** (MP4 hoặc MOV) và 1–6 ảnh trang phục bất kỳ ở các thẻ **Ảnh 1, 2, 3…**, rồi bấm **Thay đồ**. Mọi ảnh đang nối đều được coi là trang phục, nên hãy xóa dây của ảnh người hoặc ảnh nền. Kết quả là chính video đó với trang phục mới, giữ âm thanh gốc. Không cần mask. Lấy 3, 5, 10, 15, 20 hoặc 30 giây đầu, 24 fps, khung hình cắt về cỡ 480p gần nhất. Prompt là tùy chọn, gọi ảnh theo số, ví dụ "mặc áo ở ảnh 1 và quần ở ảnh 2"; WearAct được thử với prompt tiếng Anh.
+## 5. Job lifecycle
 
-- **Giấy phép:** [WearAct-480p](https://github.com/TaobaoTmall-AlgorithmProducts/wearact) là CC BY-NC-ND 4.0, **không dùng cho mục đích thương mại**. Repo này không chứa mã của họ: máy GPU tự tải ở commit ghim và chạy nguyên bản.
-- **Chạy thật:** cần engine A100 ở [notebook Colab](notebooks/fashion-colab-a100.ipynb). Đặt `MODE = "swap"` ở ô 1 để chỉ tải 24,2 GB. Trên Mac, chế độ này chỉ mô phỏng: trả lại video gốc đã cắt (`ai=false`).
-- **Giữ model trong GPU:** lần đầu phải nạp WearAct vào GPU, các lần thay đồ sau dùng lại ngay. Chuyển sang Tạo video, gặp lỗi hoặc tắt API thì model được gỡ ra.
-- **Chưa kiểm chứng:** thời gian, VRAM và chất lượng trên A100. Benchmark của WearAct chỉ thử 1 ảnh trang phục mỗi lần, nên áo + quần cùng lúc có thể kém ổn định hơn.
+```mermaid
+stateDiagram-v2
+    [*] --> queued
+    queued --> preparing: check files
+    preparing --> validated
+    validated --> done: CPU (ai=false)
+    validated --> submitting: GPU
+    submitting --> rendering: model running, progress in %
+    rendering --> done: ai=true, image/MP4 ready
+    queued --> failed
+    preparing --> failed
+    validated --> failed
+    submitting --> failed
+    rendering --> failed
+    done --> [*]
+    failed --> [*]
+```
 
-## Tiến trình và chạy ngầm
+- Jobs run on the server. Switching tabs or reloading the page does not stop them. A yellow dot next to a tab name means a job is running; a green dot means a new result is ready.
+- A `failed` job carries a `kind` so you know what to fix before rerunning: `media`, `oom`, `engine`, `restart`, `connection`, `reconcile` or `system`.
+- The `X-Request-Id` header prevents duplicate submits. Resending the same id with the same content returns the existing job, so no GPU time is spent twice.
 
-Tác vụ chạy trên máy chủ, nên đổi tab hoặc tải lại trang không làm nó dừng. Chấm vàng cạnh tên tab là đang chạy, chấm xanh là có kết quả mới. Thanh tiến trình hiện % thật của bước đang làm (tải model, rồi các bước hoặc khung hình của model). Lúc nạp model và hoàn thiện video không có số liệu, nên thanh chỉ báo đang chạy. Giữ tab notebook Colab mở: khi Colab ngắt phiên, tác vụ dừng thật.
+---
 
-## VACE trong Workflow
+## 6. Where it runs
 
-- Ở **Workflow**, đổi chế độ sang **Thay đồ** rồi chọn model VACE trong nút cấu hình. Thẻ **Video gốc** nhận MP4 hoặc ảnh, thẻ **Ảnh sản phẩm** nhận một ảnh trang phục. Tối đa 15 MiB mỗi ảnh và 100 MiB mỗi MP4.
-- Vùng sửa nằm ở thẻ **Vùng cố định**, hoặc bấm **Dùng video mask** để nạp mask MP4 cùng kích thước.
-- Thời lượng là 9, 17 hoặc 49 khung ở 16 fps. Ảnh tĩnh được lặp lại thành clip, không tự tạo chuyển động từ ảnh.
-- Bỏ trống prompt thì hệ thống dùng mô tả mặc định yêu cầu giữ người và nền. Dùng ảnh và video bạn có quyền xử lý.
+```mermaid
+flowchart TB
+    subgraph Mac["Mac (development)"]
+        M1["make run<br/>127.0.0.1:8000<br/>check engine · CPU simulation"]
+    end
+    subgraph Colab["Colab A100 (main path)"]
+        C1["Notebook cells 1 → 5"] --> C2["Link 8000-….colab.dev<br/>only your Google account can open it"]
+    end
+    subgraph Vast["Rented GPU over SSH (Vast.ai…)"]
+        V1["make gpu-up"] --> V2["make gpu-tunnel<br/>127.0.0.1:8001 on the Mac"]
+    end
+```
 
-## Trình dựng kiểu ComfyUI
+|                         | Mac                              | Colab A100                         | Vast.ai over SSH                               |
+| ----------------------- | -------------------------------- | ---------------------------------- | ---------------------------------------------- |
+| Used for                | Coding, checking flows and files | Real runs, billed in compute units | Real runs, disk can persist between sessions   |
+| Open the Studio at      | `http://127.0.0.1:8000`          | Proxy link printed by cell 5       | `http://127.0.0.1:8001` through the SSH tunnel |
+| Shuts itself down       | Not needed                       | Yes, after `CAP_MINUTES` (cell 1)  | **No**, you must click Destroy                 |
+| Tested on real hardware | Yes                              | Yes: connection, model download    | Not yet                                        |
 
-Trang `/` mở Workflow, là trình dựng node. Mở tab Kế hoạch để xem sprint, kiến trúc, điều kiện thuê GPU và cách áp dụng TDD. Nhấp đúp lên nền hoặc bấm Node để tìm trong thư viện. Chọn một node có sẵn để phóng tới nó. F để vừa màn hình, Ctrl / Cmd + Z hoàn tác thay đổi node và dây, Ctrl / Cmd + S lưu tệp JSON. Tệp Studio v1 không phải định dạng ComfyUI JSON. API biên dịch đồ thị hợp lệ thành các node xử lý trước khi gửi ComfyUI.
+The API always listens on `127.0.0.1` only. No ngrok, cloudflared or public ports are used.
 
-## 1. Phát triển và kiểm thử
+---
 
-- `make build` kiểm tra kiểu và build Studio. Sau khi sửa UI, chạy lại để FastAPI phục vụ bản mới.
-- `make test` chạy các kiểm thử CPU, có mô phỏng ComfyUI và lỗi hết VRAM. Một số ca lỗi in traceback có chủ ý. Kiểm tra kết luận cuối của unittest.
-- `make check` chạy build, kiểm thử và kiểm tra công cụ xử lý video cùng các workflow mẫu. GitHub Actions được cấu hình chạy cùng quy trình khi push hoặc mở pull request.
-- Thư mục `.local/jobs`, dữ liệu cá nhân và trọng số không được đóng gói. Notebook Colab là thí nghiệm riêng, chưa kết nối với Studio.
+## 7. Quick start
 
-## 2. Dựng workflow
+### On the Mac: check before renting a GPU
 
-Trang `/` mở Workflow. Mặc định là luồng ảnh bất kỳ → video: chọn 1–6 ảnh, nhập prompt nói rõ dùng ảnh nào làm gì (ví dụ "người ở ảnh 1 và ảnh 2 đi dạo trên bãi biển ảnh 3"), chọn thời lượng, fps, chất lượng rồi bấm **Tạo video**. Số ảnh tính theo thứ tự chọn và hiện trên thẻ. Chưa ưng thì nhập chỗ cần sửa dưới kết quả, bấm **Sửa ảnh**, xem ảnh mới rồi **Duyệt & tạo video** hoặc quay lại bản trước. Studio giữ 20 bản gần nhất, bấm **Quay lại bản trước** nhiều lần sẽ đi hết rồi vòng về bản mới nhất. Chỉ đổi chuyển động, thời lượng, fps hay chất lượng thì chỉ chạy lại video. Tải lại trang vẫn theo dõi tiếp, nhưng cần chọn lại ảnh nếu muốn ghép mới. Đổi model sang VACE để sửa trên video gốc. Kéo dây từ biểu tượng bên phải thẻ vào cổng cùng màu, chọn dây hoặc node rồi bấm Delete để xóa. Mỗi loại dùng một lần. Cấu hình lưu vào localStorage trên trình duyệt. Chọn Lưu JSON trước khi chuyển máy hoặc cổng kết nối. Không nhúng video, ảnh hoặc thông tin SSH vào JSON.
-
-- `workflows/t4.studio.json` dùng mask theo video, 1.3B, 17 frame, 20 bước, seed 42, compact. Tải video, ảnh trang phục và mask khớp video.
-- `workflows/zone.studio.json` dùng vùng chữ nhật cố định theo phần trăm khung hình. Hợp với clip ít chuyển động. Vùng này dễ ăn vào tay hoặc nền.
-- `workflows/matte.studio.json` dùng video mask đen trắng theo chuyển động. Trắng là phần thay, đen là phần giữ. Mask cần khớp độ phân giải hiển thị và mốc thời gian nguồn. Mặc định chỉ kiểm tra khung, độ dài và vùng trắng, chưa xác minh mask đúng người.
-- `workflows/preview.studio.json` chỉ cắt và trả clip, kể cả trên máy thuê.
-- `workflows/example.comfy-api.json` là ví dụ API prompt tham khảo, có tên tệp giả định. Không nhập vào Studio. Studio chỉ nhập JSON Studio v1. Không chạy mã hoặc custom node tùy ý từ trình duyệt.
-
-Bản này hỗ trợ 9, 17 hoặc 49 frame ở 16 fps, tương ứng 0,5625, 1,0625 hoặc 3,0625 giây. Chọn video dài hơn khoảng cần lấy, ví dụ ít nhất 3,1 giây khi thử 49 frame. Không lặp hình để bù thiếu. Giới hạn cạnh ngắn và cạnh dài lần lượt là 288 và 512 với compact, 480 và 720 với standard. Giữ tỷ lệ, làm tròn bội 16 và thêm viền. JSON cũ thiếu size dùng standard. Kích thước thực trả trong record. Chưa ghép âm thanh.
-
-## 3. Lần thuê GPU đầu tiên
-
-### Checklist trước phiên Colab T4
-
-Notebook cho phiên: [notebooks/vace-colab-t4.ipynb](notebooks/vace-colab-t4.ipynb). Mở trên Colab bằng File → Upload notebook. Notebook clone repo, cài ComfyUI theo commit ghim bên dưới, tải 1.3B, chạy preflight, gửi 1 job qua `POST /api/jobs`, đo VRAM đỉnh rồi đóng gói MP4, `record.json`, `metrics.json` và log thành ZIP. Trần chi phí nằm trong ô 1: hết `CAP_MINUTES` thì notebook tự xóa runtime.
-
-Làm hết trên Mac trước khi mở runtime GPU, vì thời gian GPU tính từ lúc kết nối.
-
-1. **Máy và UI.** `make check` và `make test-ui` sạch.
-2. **Đầu vào.** Clip có quyền sử dụng, mask MP4 cùng kích thước và ảnh trang phục. Chạy `make check-inputs VIDEO=clip.mp4 MASK=mask.mp4 PRODUCT=dress.png FRAMES=9`, rồi lặp lại với `FRAMES=17`. Dòng `Đầu vào · …` phải đạt cho cả hai.
-3. **Model.** Chỉ dùng `MODEL=1.3B` trên T4. `make preflight` từ chối 14B khi trọng số lớn hơn VRAM, trước khi băm SHA-256.
-4. **Trần chi phí phiên.** Mặc định tối đa 90 phút GPU cho mỗi phiên và chỉ 1 lượt render 9 frame. Ghi số compute unit (nếu dùng Colab Pro) lúc bắt đầu và kết thúc. Khi chạm trần, OOM hoặc lỗi lặp lại, dừng phiên, lưu log và chọn Runtime → Disconnect and delete runtime. Đóng tab không dừng runtime.
-5. **Trên GPU.** `make preflight COMFY_ROOT=… MODEL=1.3B` phải in đủ ba dòng `Máy`, `Engine`, `Trọng số`. Preflight chỉ gọi GET, không gửi job.
-
-Chỉ cân nhắc thuê sau khi thử trên Mac và đánh giá giới hạn của T4. Ví dụ thuê 1 máy Linux NVIDIA, driver tương thích PyTorch CUDA, SSH hỗ trợ chuyển tiếp cổng, FFmpeg, Python 3.12, Git, curl. Khi T4 không đáp ứng yêu cầu bộ nhớ và cần thử lại 1.3B, có thể chọn GPU 24 GB. Mốc 48–80 GB cho 14B là đề xuất thử, chưa đo. Cân nhắc 80 GB nếu cần giảm offload. Dự trù ổ trống 60 GB cho bản nhỏ và 100 GB nếu lưu cả hai bộ. Không đặt cổng 8000 hay 8188 ở chế độ public. Ví dụ dưới giả định giải nén gói tại /workspace/fashion-video-ai trên máy thuê. Khi sao chép repo tự phát triển, loại trừ .local, .env, .venv, node_modules và dữ liệu cá nhân.
-
-**Terminal GPU thứ nhất.** Dùng môi trường độc lập cho ComfyUI. Chọn bản PyTorch CUDA phù hợp image của nhà cung cấp theo https://pytorch.org/get-started/locally/ và kiểm tra CUDA trước khi nạp trọng số. Nếu image đã có torch CUDA, có thể tạo venv riêng với --system-site-packages. Mốc commit tham khảo được chọn khi tra cứu mã nguồn, chưa chạy thực trên GPU.
+You need Make, Python 3.11/3.12, FFmpeg with libx264 and ffprobe, and Node.js 22.12+ (`brew install python@3.12 ffmpeg node`).
 
 ```sh
-cd /workspace
-git clone https://github.com/Comfy-Org/ComfyUI.git
-cd ComfyUI
-git checkout 12bf1e33532edacf827724735dc40bfe3d306632
-python3 -m venv --system-site-packages .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-python -c "import torch; assert torch.cuda.is_available(); print(torch.cuda.get_device_name(0))"
-cd /workspace/fashion-video-ai
-make install-api
+make setup PYTHON=python3.12   # install Python and Node deps, build the Studio
+make check                     # build, CPU tests, check sample workflows
+make run                       # open http://127.0.0.1:8000
+```
+
+### On Colab A100 (main path)
+
+1. Open the [notebook in Colab](https://colab.research.google.com/github/NHSon05/fashion-generation-video/blob/main/notebooks/fashion-colab-a100.ipynb) and choose **Runtime → A100 GPU**.
+2. In cell 1, set `MODE` and `CAP_MINUTES`. When that time runs out, the notebook deletes the runtime.
+3. Run **cells 1 → 5 one by one**. Do not use "Run all": cell 7 shuts the machine down.
+4. Open the `8000-….colab.dev` link that cell 5 prints. Ignore the warning and the `localhost` link.
+5. When you are done, run cell 6 to download a ZIP of results and logs, then cell 7 to shut down.
+
+| `MODE` | Download | Disk needed | For                         |
+| ------ | -------- | ----------- | --------------------------- |
+| `look` | 88.9 GB  | ~100 GB     | Create video, Image → Video |
+| `swap` | 24.2 GB  | ~35 GB      | Outfit swap (WearAct)       |
+| `all`  | 113.1 GB | ~125 GB     | Both                        |
+
+Opening the GitHub link always gives the latest notebook. Cell 3 pulls the code at `REF` (default `main`). Set `REF` to a commit id to run one fixed version.
+
+### On a rented GPU over SSH (Vast.ai)
+
+This script has not yet been run on a real Vast machine.
+
+1. Add your SSH key to your Vast account before renting. Choose On-demand, verified, A100 80 GB, at least 56 GB RAM, 150 GB disk, PyTorch (CUDA) template.
+2. On the Mac:
+
+```sh
+make gpu-up GPU=root@IP SSH_PORT=PORT MODE=all   # install, download models, start the API; rerun to resume
+make gpu-tunnel GPU=root@IP SSH_PORT=PORT        # open http://127.0.0.1:8001, keep this window open
+make gpu-down GPU=root@IP SSH_PORT=PORT          # copy results to .local/gpu-results, stop the API
+```
+
+3. **Click Destroy on the Vast page when you are done.** Neither `gpu-down` nor closing SSH stops billing.
+
+---
+
+## 8. Models and resources
+
+| Model                                   | Role                                 | Size    | Notes                                                                                                     |
+| --------------------------------------- | ------------------------------------ | ------- | --------------------------------------------------------------------------------------------------------- |
+| Qwen-Image-Edit-2511 (BF16)             | Compose and correct images by prompt | 57.7 GB | Best with 1–3 images. On a 40 GB GPU, model layers are streamed between RAM and GPU through a CUDA stream |
+| Wan2.2 I2V A14B (GGUF Q4_K_M + encoder) | Image → video                        | 31.2 GB | HighNoise/LowNoise experts loaded in turn. Per-step cache                                                 |
+| WearAct-480p + Wan2.2 TI2V 5B (VAE, T5) | Outfit swap on video                 | 24.2 GB | CC BY-NC-ND 4.0, non-commercial                                                                           |
+
+- Every file is pinned by revision and SHA-256 in [gpu/fashion.json](gpu/fashion.json).
+- Downloads run up to 6 files in parallel and resume after a network failure.
+- A file is hashed once. It is hashed again only when its size or modification time changes.
+- Hardware: a BF16 GPU (SM ≥ 8.0) with ≥ 40 GB VRAM, about 83 GB RAM (what Colab A100 gives), and disk as in the `MODE` table in section 7.
+
+---
+
+## 9. API
+
+Every POST needs the `X-Studio: 1` header and must come from the Studio's own origin. `X-Request-Id` (a UUID) is optional.
+
+| Request                      | Meaning                                                                                                        |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `GET /api/info`              | Active engine (`fashion`, `comfy`, `check`) and FFmpeg status                                                  |
+| `POST /api/looks`            | 1–6 `images` + `settings` (`prompt`, `seed`, `steps` 20/30/40), or `person` + `garment`. Returns a `look` job  |
+| `POST /api/looks/{id}/edits` | Correct a finished image with a `prompt`. Returns a new `look` job; the old image is kept                      |
+| `POST /api/looks/{id}/clips` | Video from an approved image: `motion`, `profile`, `seconds` 1–5, `fps` 16/24/32, `seed`. Returns a `clip` job |
+| `POST /api/swaps`            | `video` + 1–6 `images` + `settings` (`prompt`, `seconds`, `seed`). Returns a `swap` job                        |
+| `POST /api/jobs`             | A Studio v1 graph for the VACE/ComfyUI flow                                                                    |
+| `GET /api/jobs/{id}`         | State, `progress` (%), error                                                                                   |
+| `GET /api/jobs/{id}/image`   | PNG of a `look` job                                                                                            |
+| `GET /api/jobs/{id}/video`   | MP4 of a `clip`, `swap` or VACE job                                                                            |
+
+Limits and error codes:
+
+- Each image ≤ 20 MiB, sides from 240 px, at most 24 MP. Videos ≤ 100 MiB.
+- 409: the machine is busy. 413: file too large. 422: bad settings or files.
+- Some errors appear only after the API has returned 202, so check the job's final state.
+- Full details are in [docs/architecture.md](docs/architecture.md).
+
+---
+
+## 10. Secondary path: VACE through ComfyUI
+
+This is the older outfit-swap flow. It uses a mask and Wan 2.1 VACE 1.3B/14B through ComfyUI. To select it in Workflow, choose **Thay đồ** (Outfit swap) mode, then a VACE model.
+
+- **Inputs:** the source video, one product image, and an edit region (a fixed zone or a black-and-white mask video of the same size). Length is 9, 17 or 49 frames at 16 fps.
+- **Sample workflows** in [workflows/](workflows):
+  - `t4.studio.json`: uses a mask video.
+  - `zone.studio.json`: uses a fixed zone.
+  - `matte.studio.json`: uses a motion-following mask video.
+  - `preview.studio.json`: only trims the clip.
+- **T4 notebook:** [notebooks/vace-colab-t4.ipynb](notebooks/vace-colab-t4.ipynb).
+
+On a Linux GPU machine (ComfyUI at a pinned commit):
+
+```sh
+git clone https://github.com/Comfy-Org/ComfyUI.git /workspace/ComfyUI
+cd /workspace/ComfyUI && git checkout 12bf1e33532edacf827724735dc40bfe3d306632
+python3 -m venv --system-site-packages .venv && . .venv/bin/activate && pip install -r requirements.txt
+cd /workspace/fashion-video-ai && make install-api
 .venv/bin/python -m gpu.weights /workspace/ComfyUI --model 1.3B --fetch
-cd /workspace/ComfyUI
-python main.py --listen 127.0.0.1 --port 8188 --disable-auto-launch --disable-metadata
-```
-
-Tại thư mục dự án, chạy `.venv/bin/python -m gpu.weights /workspace/ComfyUI --model 1.3B` để chỉ xem danh sách tệp. Dùng `--verify` để xác minh SHA-256 trên đĩa. Đổi 1.3B thành 14B khi muốn tải bộ lớn rồi khởi động lại ComfyUI và chọn đúng model trong Studio. Tải bằng curl có tiếp tục .partial. Nếu sai checksum, kiểm tra tệp rồi di chuyển bản lỗi ra ngoài trước khi tải lại. Không cần tải model lên Git. Xem nguồn và mã băm đã ghim trong gpu/weights.json.
-
-**Terminal GPU thứ hai.** Dùng một tiến trình API, chạy trên cùng máy, cùng hệ thống tệp với ComfyUI. Nếu chưa có studio/dist, build trước.
-
-```sh
-cd /workspace/fashion-video-ai
+(cd /workspace/ComfyUI && python main.py --listen 127.0.0.1 --port 8188 --disable-auto-launch --disable-metadata) &
 make gpu COMFY_ROOT=/workspace/ComfyUI MODEL=1.3B
 ```
 
-`make gpu` kiểm tra thư mục, CUDA, node cần dùng và SHA-256 của ba tệp trước khi mở API. Dùng `make preflight COMFY_ROOT=/workspace/ComfyUI MODEL=1.3B` nếu chỉ cần kiểm tra. Hai lệnh không gửi lệnh render. API do `make gpu` khởi động chỉ nhận tác vụ AI cho bản đã kiểm tra. Muốn đổi sang 14B, chuẩn bị bộ tương ứng rồi khởi động lại với `MODEL=14B`. Chọn cùng model trong giao diện.
+On the Mac, open a tunnel with `ssh -N -L 127.0.0.1:8001:127.0.0.1:8000 -p PORT USER@HOST`, then open `http://127.0.0.1:8001`.
 
-**Terminal trên Mac.** Thay thông tin bằng SSH TCP thực tế của máy thuê. Kiểm tra fingerprint SSH theo nhà cung cấp. Có thể dùng SSH config đã có. Không nhập khóa riêng vào web.
+Checks before renting:
 
-```sh
-ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8001:127.0.0.1:8000 -p PORT USER@HOST
+- `make check-inputs VIDEO=… MASK=… PRODUCT=… FRAMES=9` checks the clip on the Mac.
+- `make preflight COMFY_ROOT=… MODEL=1.3B` checks nodes, CUDA and SHA-256 on the GPU machine, without submitting a job.
+
+---
+
+## 11. Repository layout
+
+```
+studio/src/        UI: Studio.tsx (Workflow, tabs, job tracking), LookVideo.tsx (Image → Video tab)
+studio/public/     plan.html (Plan tab)
+gpu/app.py         FastAPI: endpoints, one-job queue, duplicate protection, recovery on restart
+gpu/fashion.py     fashion engine: model download, pinned libraries, worker runs, time limits
+gpu/workers/       qwen_look.py · wan_clip.py · wearact_swap.py (run in their own process on the GPU)
+gpu/fashion.json   Model manifest: repo, revision, size, SHA-256
+gpu/media.py       FFmpeg/ffprobe: image checks, video trimming and normalizing
+gpu/state.py       Job state transitions and error classes
+gpu/comfy.py · gpu/graph.py · gpu/weights.py · gpu/doctor.py   VACE/ComfyUI flow and environment checks
+gpu/remote.sh      make gpu-up / gpu-tunnel / gpu-down for a GPU rented over SSH
+notebooks/         fashion-colab-a100.ipynb (main path) · vace-colab-t4.ipynb
+workflows/         Sample Studio v1 workflows for VACE
+tests/ · qa/       API/engine tests (unittest) and UI tests (Playwright)
+specs/ · docs/     Spec, milestones, architecture, plan
 ```
 
-Mở http://127.0.0.1:8001 trên Mac. Kiểm tra nhãn ComfyUI · GPU. Nhãn này cho biết chế độ cấu hình, chưa chứng minh model đã nạp. Tải video và ảnh lên máy thuê qua tunnel. Chọn đúng vùng, nhập mô tả, bấm Chạy trên GPU. Máy trạm chỉ cần trình duyệt và SSH. Chọn input và cấu hình trong UI, kết quả nằm ở cuối bảng điều khiển. Tải MP4 và nhật ký JSON trước khi ngắt hoặc hủy máy. Ngắt SSH không dừng tính phí GPU. Dừng máy bằng bảng điều khiển nhà cung cấp, kiểm tra cả phí volume.
+---
 
-### Ảnh → Video trên Colab A100
-
-Luồng ảnh người mẫu + trang phục → ảnh thử đồ (Qwen-Image-Edit-2511 BF16) → video (Wan2.2 I2V A14B), lấy từ notebook `Fashion-TryOn-Colab-A100`. Mở [notebooks/fashion-colab-a100.ipynb](notebooks/fashion-colab-a100.ipynb) trên Colab với runtime A100 rồi chạy ô 1 → 5. Ô 5 in link Studio qua proxy của Colab: chỉ tài khoản Google đang mở notebook vào được, API vẫn chỉ nghe ở 127.0.0.1. Vào tab **Ảnh → Video**: tải hai ảnh, tạo ảnh thử đồ, duyệt rồi tạo video. Đổi ảnh, prompt thay đồ, seed hoặc số bước sẽ bỏ ảnh đã duyệt.
-
-Phiên mới với `MODE = "look"` tải khoảng 88,9 GB model (Qwen 57,7 GB và Wan 31,2 GB), cần khoảng 100 GB đĩa. `MODE = "all"` thêm WearAct, tổng 113,1 GB và cần khoảng 125 GB đĩa. Trần mặc định 90 phút ở ô 1. Trên Mac, tab này chạy bản mô phỏng CPU (`ai=false`) để kiểm tra luồng.
-
-### Thay đồ, Workflow và Ảnh → Video trên GPU thuê (Vast.ai)
-
-Cách chính vẫn là Colab ở trên. Script này chưa chạy thử trên máy Vast thật.
-
-1. Thêm SSH key vào tài khoản Vast **trước** khi thuê. Chọn On-demand, verified, **A100 PCIE 80 GB**, RAM từ 56 GB, ổ đĩa 150 GB, template PyTorch (CUDA).
-2. Lấy IP và cổng SSH của máy, rồi chạy trên Mac:
+## 12. Development and testing
 
 ```sh
-make gpu-up GPU=root@IP SSH_PORT=PORT MODE=all      # cài, tải model, mở API; đứt mạng thì chạy lại để tải tiếp
-make gpu-tunnel GPU=root@IP SSH_PORT=PORT           # mở http://127.0.0.1:8001, giữ cửa sổ này
-make gpu-down GPU=root@IP SSH_PORT=PORT             # tải kết quả về .local/gpu-results rồi tắt API
+make dev-api          # CPU API on port 8000
+make dev-ui           # Next.js on port 3000, proxies /api to 8000
+make build            # build the Studio into studio/dist (rerun after UI changes)
+make test             # API, engine and notebook tests (CPU, with simulated GPU and out-of-VRAM cases)
+make install-ui-test  # install Playwright + Chromium once
+make test-ui          # UI tests against the built Studio
 ```
 
-3. **Bấm Destroy trên trang Vast khi xong.** `gpu-down` và ngắt SSH không dừng tính tiền. Khác với notebook Colab, ở đây không có trần thời gian tự tắt máy.
+GitHub Actions runs `make test` and `make test-ui` on every push and pull request. Some tests print tracebacks on purpose, so read unittest's final summary line.
 
-`MODE` giống notebook: `all` (113,1 GB), `look` (88,9 GB), `swap` (24,2 GB, chỉ Thay đồ). `gpu-up` và `gpu-down` từ chối khi còn tác vụ đang chạy. Ngắt tunnel không dừng tác vụ.
+---
 
-## 4. Vận hành và giới hạn
+## 13. Limits, security and data
 
-- Chỉ cho một người dùng tin cậy, một tiến trình và một tác vụ đồng thời. Nếu bận, API trả 409. Không đưa dịch vụ này trực tiếp lên Internet. Chưa có auth đa người dùng, hàng đợi bền vững hoặc scheduler tự thuê và tắt GPU.
-- POST /api/jobs nhận multipart với graph dạng JSON và video, product, matte theo đồ thị. Gửi header X-Studio bằng 1. GET /api/jobs/{id} trả trạng thái. GET /api/jobs/{id}/video chỉ có khi hoàn tất. Tệp và nhật ký trong .local/jobs/{id} trên máy chạy API. Tệp tham chiếu được xử lý tạm thời. Chưa có bộ dọn theo thời gian. Dọn kết quả sau khi tải.
-- Nếu mất kết nối sau khi gửi, mở lại đúng địa chỉ bằng cùng trình duyệt để dò job cuối. Nếu tiến trình API chết, bản ghi có thể kẹt. Kiểm tra lịch sử và hàng đợi ComfyUI bằng prompt_id trước khi chạy lại. Khi hết 30 phút chờ hoặc kết nối không rõ trạng thái, có thể còn tệp ở ComfyUI/input, ComfyUI/output/fashion hoặc lịch sử. Kiểm tra và dọn theo mã job khi đã dừng. Không có cơ chế hủy chi phí từ UI.
-- Ảnh, video và prompt đi tới máy GPU do bạn chọn. Chỉ dùng dữ liệu có quyền xử lý. Bản này không gọi dịch vụ AI bên thứ ba. Các bước cài đặt tải mã và model công khai từ nguồn ghi trong dự án.
-- Giai đoạn đầu dùng FFmpeg ghép phục hồi vùng ngoài mask rồi mã hóa lại H.264, vì thế không cam kết giữ nguyên từng pixel. Chưa có phân đoạn quần áo tự động, nhận diện dáng, theo dõi bàn tay hay kiểm định danh tính.
-- Xem docs/plan.html, specs/001-video-tryon và docs/spec-kit-initial.md. Hướng dẫn Spec Kit cũ giữ để tham khảo, phạm vi mới ưu tiên video đầu vào và máy GPU từ xa. Chưa đổi mã Magic-TryOn hoặc các notebook.
-# fashion-video-generation
-# video-generation-ai
+- **One trusted user.** There is no login, no permissions and no durable queue yet, and only one job runs at a time. Do not expose the API directly to the Internet. The `X-Studio` header is not a substitute for authentication.
+- **Data:** images, videos and prompts only go to the GPU machine you choose. No third-party AI service is called. Only use images and videos you have the right to process, especially photos of real people.
+- **Storage:** results live in `STUDIO_DATA/{id}/` (default `.local/jobs`) and are not cleaned up automatically. Download results before shutting the GPU machine down.
+- **Cost:** Colab shuts down after `CAP_MINUTES`. Vast does not, so you must click Destroy. Closing the tunnel or the browser tab stops neither the job nor the billing.
+- **Quality:** motion in Create video is generated from the prompt; it does not follow the motion of any source video. WearAct was benchmarked with one garment image at a time.
