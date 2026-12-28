@@ -562,6 +562,8 @@ class StudioUI(unittest.TestCase):
             prompt.fill("chỉ mặc quần ở ảnh thứ 2")
             expect(card.locator(".refs .idle small")).to_have_text(["1"])
             expect(card.get_by_role("status")).to_contain_text("chỉ mặc Ảnh 2")
+            prompt.fill("mặc áo ở ảnh 1 và 3 túi trước")  # three pockets, not image 3
+            expect(card.get_by_role("status")).to_contain_text("chỉ mặc Ảnh 1")
             prompt.fill("bỏ ảnh 1 và 2")
             run.click()
             expect(toast).to_contain_text("bỏ hết ảnh")

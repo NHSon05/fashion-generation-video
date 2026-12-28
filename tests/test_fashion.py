@@ -265,6 +265,8 @@ class FashionApiTest(unittest.TestCase):
             "màu đen, ảnh 2 người giữ nguyên": [1, 2, 3],  # two people, not image 2
             "chỉ mặc quần ở ảnh thứ 3": [3],
             "ảnh 1 và 3": [1, 3],
+            "ảnh 1, 2 và 3": [1, 2, 3],
+            "mặc áo ở ảnh 1 và 2 túi trước": [1],  # two pockets, not image 2
             "Mặc áo ở Ảnh 1, quần [image3]": [1, 3],
             "không mặc quần ở ảnh 2": [1, 3],
             "bỏ ảnh 2 và ảnh 3": [1],
@@ -343,6 +345,11 @@ class FashionApiTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Ảnh 2 và ảnh 3 đều là quần"):
                 run("")
             run("mặc quần ảnh 2 và quần ảnh 3")  # asked for by name: the user decides
+            self.assertRegex(calls[1]["input"][0]["text"], "every change to a garment")  # "make it black" must survive
+            with patch.object(fashion, "wishes", side_effect=httpx.ConnectError("busy")):  # only the translation fails
+                run("mặc áo ở ảnh 1, đổi sang màu đen")
+            self.assertIn("blue item top in [image1]", jobs.pop()["prompt"])
+            self.assertIn("đổi sang màu đen", records[-1]["instruction"])
             run("", "d")  # Gemini refuses: the basic instruction still makes the video
             self.assertEqual(len(jobs), 4)
             self.assertIn("garment in [image1]", jobs[3]["prompt"])

@@ -3,8 +3,8 @@ const L = "[\\p{L}\\d_]";
 const word = "\\[?(?:ảnh|hình|image|picture)\\s*(?:thứ|số|#)?\\s*";
 const num = `\\d\\]?(?!${L}|\\s*người)`;
 const ref =
-  `(?<!${L})${word}${num}(?:\\s*(?:và|and|&|\\+)\\s*(?:${word})?${num}` +
-  `|\\s*,\\s*(?:${word})?${num}(?=\\s*(?:[,.;&+]|và|and|$)))*`;
+  `(?<!${L})${word}${num}(?:\\s*(?:và|and|&|\\+)\\s*${word}${num}` +
+  `|\\s*(?:và|and|[&+,])\\s*(?:${word})?${num}(?=\\s*(?:[,.;&+\\n]|và|and|$)))*`;
 const refs = new RegExp(ref, "giu");
 const outs = new RegExp(
   `(?<!${L})(?:(?:không|đừng|don't|do not)\\s+(?:dùng|sử dụng|mặc|lấy|use|wear)|bỏ|trừ|thay vì(?:\\s+mặc)?` +
