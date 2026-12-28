@@ -395,6 +395,100 @@ class StudioUI(unittest.TestCase):
         expect(self.p.locator(".n-tryon .output video")).to_be_visible(timeout=8000)
         self.assertEqual((len(clips), len(set(clips))), (5, 2))  # new settings are a new clip
 
+    def test_workflow_right_click_menu(self):
+        page = self.p
+        page.set_viewport_size({"width": 1440, "height": 900})
+        self.open_photos()
+        menu, item = page.get_by_role("menu"), lambda name: page.get_by_role("menuitem", name=name, exact=True)
+        cards, wires = page.locator(".block"), page.locator(".react-flow__edge")
+        expect(wires).not_to_have_count(0)
+        cards_n, wires_n = cards.count(), wires.count()
+        # Empty canvas: the new card lands under the pointer, already wired, and the view does not jump.
+        view = page.locator(".react-flow__viewport")
+        before = view.get_attribute("style")
+        page.mouse.click(120, 700, button="right")
+        expect(item("Thêm ảnh")).to_be_focused()  # one entry, not one per free image card
+        expect(page.get_by_role("menuitem")).to_have_text(["Thêm ảnh", "Ảnh 1", "Ảnh 2", "Ảnh 3", "Ảnh 4", "Kết quả"])
+        item("Thêm ảnh").click()
+        expect(menu).to_have_count(0)
+        expect(cards).to_have_count(cards_n + 1)
+        expect(wires).to_have_count(wires_n + 1)
+        self.assertEqual(view.get_attribute("style"), before)
+        box = page.locator(".n-ref2").bounding_box()
+        self.assertLess(abs(box["x"] - 120) + abs(box["y"] - 700), 12)
+        # A card: unplug by keyboard, plug back in, delete, undo.
+        name = page.locator(".n-product .nodeLabel")
+        name.click(button="right")
+        expect(item("Chọn tệp")).to_be_focused()
+        page.keyboard.press("ArrowDown")
+        page.keyboard.press("Enter")
+        expect(wires).to_have_count(wires_n)
+        name.click(button="right")
+        item("Nối vào kết quả").click()
+        expect(wires).to_have_count(wires_n + 1)
+        name.click(button="right")
+        item("Xóa node").click()
+        expect(cards).to_have_count(cards_n)
+        page.get_by_title("Hoàn tác thao tác với node").click()
+        expect(cards).to_have_count(cards_n + 1)
+        page.locator(".n-tryon .nodeLabel").click(button="right")
+        expect(page.get_by_role("menuitem")).to_have_text(["Tạo video", "Xóa node"])
+        page.keyboard.press("Escape")
+        # A wire.
+        page.locator(".react-flow__edge[data-id^=product]").dispatch_event(
+            "contextmenu", {"clientX": 600, "clientY": 300, "bubbles": True})
+        item("Xóa dây").click()
+        expect(wires).to_have_count(wires_n)
+        # Low on the canvas it stays inside the window; Esc and a click outside close it.
+        page.mouse.click(700, 866, button="right")
+        expect(menu).to_be_in_viewport(ratio=1)
+        page.keyboard.press("Escape")
+        expect(menu).to_have_count(0)
+        page.mouse.click(120, 130, button="right")
+        expect(menu).to_be_visible()
+        page.mouse.click(700, 115)
+        expect(menu).to_have_count(0)
+        # The prompt keeps the browser's own menu, for paste.
+        page.locator(".composer").get_by_label("Prompt").click(button="right")
+        expect(menu).to_have_count(0)
+
+    def test_workflow_prompt_suggestion(self):
+        page, asked = self.p, []
+        page.route("**/api/info", lambda r: r.fulfill(json={"engine": "check", "ffmpeg": True, "gemini": True}))
+
+        def suggest(route):
+            asked.append(route.request.post_data_buffer.count(b'name="images"'))
+            route.fulfill(json={"prompt": f"Mặc bộ {asked[-1]} ở ảnh {asked[-1]}"})
+
+        page.route("**/api/suggest", suggest)
+        page.reload()
+        self.open_photos()
+        self.photo("Ảnh 1", "shirt.png")
+        page.wait_for_timeout(700)
+        self.assertEqual(asked, [])  # only for outfit changes
+        self.mode("Thay đồ")
+        prompt, offer = page.get_by_label("Prompt", exact=True), page.locator(".offer")
+        expect(offer).to_be_visible()
+        expect(prompt).to_have_attribute("placeholder", "Mặc bộ 1 ở ảnh 1")
+        expect(page.locator(".composer")).to_contain_text("gửi tới Google Gemini")
+        prompt.press("Tab")
+        expect(prompt).to_have_value("Mặc bộ 1 ở ảnh 1")
+        expect(prompt).to_be_focused()
+        expect(offer).to_have_count(0)
+        prompt.press("Tab")  # nothing waits: Tab moves on
+        expect(prompt).not_to_be_focused()
+        # An untouched suggestion follows new images; the user's own words are never replaced.
+        self.photo("Ảnh 2", "shoes.png")
+        expect(offer).to_contain_text("Mặc bộ 2 ở ảnh 2")
+        offer.click()
+        expect(prompt).to_have_value("Mặc bộ 2 ở ảnh 2")
+        prompt.fill("Mặc áo ảnh 1")
+        self.photo("Ảnh 3", "third.png")
+        page.wait_for_timeout(900)
+        self.assertEqual(asked, [1, 2, 3])
+        expect(offer).to_have_count(0)
+        expect(prompt).to_have_value("Mặc áo ảnh 1")
+
     def test_workflow_failed_picture_makes_no_video(self):
         clips = self.fake_photos(lambda r: r.fulfill(json={"id": "l", "status": "failed", "error": "GPU thiếu VRAM."}))
         expect(self.p.locator(".n-tryon")).to_contain_text("GPU thiếu VRAM.")
@@ -464,6 +558,13 @@ class StudioUI(unittest.TestCase):
             prompt.fill("Mặc áo ảnh 3")
             run.click()
             expect(toast).to_contain_text("mới có 2 ảnh")
+            # Only the images the prompt asks for go to the model; the others are dimmed.
+            prompt.fill("chỉ mặc quần ở ảnh thứ 2")
+            expect(card.locator(".refs .idle small")).to_have_text(["1"])
+            expect(card.get_by_role("status")).to_contain_text("chỉ mặc Ảnh 2")
+            prompt.fill("bỏ ảnh 1 và 2")
+            run.click()
+            expect(toast).to_contain_text("bỏ hết ảnh")
             prompt.fill("Mặc áo ảnh 1, giày ảnh 2")
             self.config("Thời lượng").select_option("30")
             run.click()

@@ -12,6 +12,7 @@ import {
   addEdge,
   type Node,
   type Edge,
+  type Connection,
   type NodeProps,
   useNodesState,
   useEdgesState,
@@ -49,7 +50,12 @@ import {
   Settings2,
   ChevronDown,
   ImagePlus,
+  Cable,
+  Trash2,
+  Unplug,
 } from "lucide-react";
+import { Menu, type MenuGroup } from "./Menu";
+import { chosen, mentioned } from "./refs";
 import { LookVideo, Progress, ended, post, usePoll, words, type Job } from "./LookVideo";
 
 const kinds = [
@@ -424,6 +430,10 @@ type Tools = {
   setOut: (o: Partial<Out>) => void;
   setPipe: (p: Pipe) => void;
   engine?: string;
+  gemini?: boolean;
+  tip?: Tip;
+  offer?: string; // the suggestion, while the prompt is empty or still the last one
+  accept: () => void;
   version?: Version;
   versions: number;
   label: (k: Kind) => string;
@@ -436,6 +446,7 @@ type Tools = {
   locked: boolean;
   step: Job | null; // the running picture or video job
 };
+type Tip = { key: string; prompt?: string; error?: string };
 const titles: Record<Kind, string> = {
   source: "Load Model Video",
   video: "Load Video",
@@ -479,6 +490,7 @@ function Composer({ t, still }: { t: Tools; still: boolean }) {
     ? assets.filter((k) => k !== "source" && t.has(k) && t.urls[k])
     : [...film, ...t.sent];
   const prompt = wear ? out.wear : c.prompt;
+  const used = wear ? t.sent.filter((_, i) => chosen(t.sent.length, prompt).includes(i + 1)) : t.sent;
   const [open, setOpen] = useState<"" | "mode" | "more">("");
   const toggle = (id: "mode" | "more") => setOpen(open === id ? "" : id);
   const Mode = wan ? Clapperboard : Shirt;
@@ -507,6 +519,7 @@ function Composer({ t, still }: { t: Tools; still: boolean }) {
         {shown.map((k, i) => (
             <button
               key={k}
+              className={wear && k !== "source" && !used.includes(k) ? "idle" : undefined}
               title={t.label(k)}
               aria-label={"Tới " + t.label(k)}
               onClick={() => t.focus(k)}
@@ -523,7 +536,9 @@ function Composer({ t, still }: { t: Tools; still: boolean }) {
       <textarea
         aria-label="Prompt"
         placeholder={
-          wear
+          t.offer
+            ? t.offer
+            : wear
             ? "Không bắt buộc. Ví dụ: mặc áo ở ảnh 1 và quần ở ảnh 2, giữ nguyên giày. Tiếng Anh thường cho kết quả tốt hơn."
             : wan
             ? "Ví dụ: người ở ảnh 1 và người ở ảnh 2 mặc váy ảnh 3, đi dạo trên bãi biển ảnh 4"
@@ -535,8 +550,34 @@ function Composer({ t, still }: { t: Tools; still: boolean }) {
         onChange={(e) =>
           wear ? setOut({ wear: e.target.value }) : patch({ prompt: e.target.value })
         }
+        onKeyDown={(e) => {
+          if (!t.offer || e.key !== "Tab" || e.shiftKey) return;
+          e.preventDefault(); // only while a suggestion waits; the next Tab moves on as usual
+          t.accept();
+        }}
       />
       <span className="count">{prompt.length}/1500</span>
+      {wear && t.gemini && (
+        <>
+          {t.offer ? (
+            <button className="offer" onClick={t.accept}>
+              <kbd>Tab</kbd> {prompt ? "Gợi ý mới: " + t.offer : "Dùng gợi ý này"}
+            </button>
+          ) : (
+            t.tip && !t.tip.prompt && (
+              <small role="status">{t.tip.error || "Gemini đang xem ảnh để gợi ý prompt…"}</small>
+            )
+          )}
+          <small>Ảnh trang phục và prompt được gửi tới Google Gemini ngay khi bạn thêm ảnh. Video thì không.</small>
+        </>
+      )}
+      {used.length < t.sent.length && (
+        <small role="status">
+          {used.length
+            ? `Theo prompt, chỉ mặc ${used.map(t.label).join(", ")}. Các ảnh khác không được gửi tới model.`
+            : "Prompt đang bỏ hết ảnh trang phục."}
+        </small>
+      )}
       {wan && (
         <textarea
           className="motion"
@@ -1078,7 +1119,7 @@ export default function Studio() {
   const setOut = (o: Partial<Out>) => setOutState((old) => ({ ...old, ...o }));
   const wan = out.pipe !== "vace", // free, numbered image cards
     wear = out.pipe === "swap";
-  const [info, setInfo] = useState<{ engine: string; ffmpeg: boolean }>(),
+  const [info, setInfo] = useState<{ engine: string; ffmpeg: boolean; gemini?: boolean }>(),
     [msg, message] = useState(""),
     [files, setFiles] = useState<Partial<Record<Asset, File>>>({});
   const [job, setJob] = useState<{
@@ -1314,7 +1355,8 @@ export default function Studio() {
     setQuery("");
     setPanel((p) => (p === id ? "" : id));
   };
-  const insert = (id: Kind) => {
+  // at: where on the canvas the new card goes; the view then stays as it is.
+  const insert = (id: Kind, at?: { x: number; y: number }) => {
     if (has(id)) {
       flow?.fitView({ nodes: [{ id }], maxZoom: 1.25, duration: 250 });
     } else {
@@ -1331,11 +1373,11 @@ export default function Studio() {
             !edges.some((e) => e.target === "tryon" && e.targetHandle === port))
             ? [edge(id, "tryon", port)]
             : [];
-        const next = absorb([...nodes, node(id)], [...edges, ...wire]);
+        const next = absorb([...nodes, node(id, at?.x, at?.y)], [...edges, ...wire]);
         setNodes(next.nodes);
         setEdges(next.edges);
       }
-      reset((x) => x + 1);
+      if (!at) reset((x) => x + 1);
     }
     setPanel("");
   };
@@ -1460,6 +1502,33 @@ export default function Studio() {
     (k) => k !== "matte" && k !== "source" && has(k) && linked(k) && files[k],
   );
   const film = has("source") && linked("source") ? files.source : undefined;
+  // Gemini looks at new garment images and offers a prompt; Tab takes it.
+  const [tip, setTip] = useState<Tip>();
+  const taken = useRef("");
+  const garments = wear && info?.gemini
+    ? JSON.stringify(sent.map((k) => [files[k]!.name, files[k]!.size, files[k]!.lastModified]))
+    : "[]";
+  useEffect(() => {
+    if (garments === "[]") return;
+    const stop = new AbortController();
+    const wait = setTimeout(async () => {
+      const body = new FormData();
+      for (const k of sent) body.append("images", files[k]!);
+      try {
+        const r = await fetch("/api/suggest", { method: "POST", headers: { "X-Studio": "1" }, body, signal: stop.signal });
+        const d = await r.json();
+        setTip({ key: garments, ...(r.ok ? { prompt: d.prompt } : { error: String(d.detail) }) });
+      } catch {
+        if (!stop.signal.aborted) setTip({ key: garments, error: "Chưa lấy được gợi ý prompt." });
+      }
+    }, 500);
+    return () => {
+      clearTimeout(wait);
+      stop.abort();
+    };
+  }, [garments]);
+  const hint = garments === "[]" ? undefined : tip?.key === garments ? tip : { key: "" };
+  const offer = hint?.prompt && hint.prompt !== out.wear && (!out.wear || out.wear === taken.current) ? hint.prompt : undefined;
   const label = (k: Kind) => {
     if (!wan || !(photos as readonly string[]).includes(k)) return title[k];
     const empty = photos.filter((p) => has(p) && !sent.includes(p));
@@ -1575,8 +1644,9 @@ export default function Studio() {
     if (sent.some((k) => !files[k]!.type.startsWith("image/")))
       return message("Các thẻ Ảnh chỉ nhận ảnh, không nhận video.");
     if (!wear && !prompt) return message("Nhập prompt mô tả video bạn muốn.");
+    if (wear && !chosen(sent.length, prompt).length) return message("Prompt đang bỏ hết ảnh trang phục.");
     // "ảnh 2 người" is a picture of two people, not image 2.
-    for (const [, n] of prompt.matchAll(/(?:ảnh|hình|image|picture)\s*(\d)(?!\w|\s*người)/giu))
+    for (const n of mentioned(prompt))
       if (+n < 1 || +n > sent.length)
         return message(`Prompt nhắc ảnh ${n} nhưng mới có ${sent.length} ảnh.`);
     // Nothing changed since the finished video: the same seed would only repeat it.
@@ -1695,6 +1765,13 @@ export default function Studio() {
     setOut,
     setPipe,
     engine: info?.engine,
+    gemini: info?.gemini,
+    tip: hint,
+    offer,
+    accept: () => {
+      taken.current = offer!;
+      setOut({ wear: offer! });
+    },
     version,
     versions: runs.length,
     busy: wanBusy,
@@ -1716,6 +1793,87 @@ export default function Studio() {
       ? { ...e, target: "tryon" }
       : { ...e, hidden: hides(e.source) || hides(e.target) },
   );
+  const connect = (link: Connection | Edge) => {
+    const c =
+      hides("clip") && link.source === "video"
+        ? { ...link, target: "clip" }
+        : link;
+    remember();
+    setEdges((es) =>
+      addEdge(
+        edge(c.source, c.target, c.targetHandle!),
+        es.filter(
+          (e) =>
+            e.target !== c.target ||
+            e.targetHandle !== c.targetHandle ||
+            (c.targetHandle === "refs" && e.source !== c.source),
+        ),
+      ),
+    );
+    message("");
+  };
+  // Right-click menu: what it offers depends on what is under the pointer.
+  const [menu, setMenu] = useState<{ x: number; y: number; node?: Kind; edge?: string }>();
+  const openMenu = (e: MouseEvent | React.MouseEvent, on: { node?: Kind; edge?: string } = {}) => {
+    // Text fields, videos and links keep the browser's own menu: paste, save, copy.
+    if ((e.target as HTMLElement).closest("input,textarea,select,video,a")) return;
+    e.preventDefault();
+    setPanel("");
+    // The keyboard's menu key may give no pointer position.
+    const box = (e.target as HTMLElement).getBoundingClientRect();
+    setMenu({ x: e.clientX || box.left + 24, y: e.clientY || box.top + 24, ...on });
+  };
+  function menuGroups(m: NonNullable<typeof menu>): MenuGroup[] {
+    const cut = (gone: (e: Edge) => boolean) => () => {
+      remember();
+      setEdges((es) => es.filter((e) => !gone(e)));
+    };
+    if (m.edge)
+      return [{ name: "Dây nối", items: [
+        { icon: <Trash2 size={16} />, text: "Xóa dây", run: cut((e) => e.id === m.edge) },
+      ] }];
+    if (m.node) {
+      const id = m.node, port = outputs[id] || "video", items: MenuGroup["items"] = [];
+      if (id === "tryon")
+        items.push({ icon: <Play size={16} />, text: runLabel, disabled: locked, run: go });
+      if ((assets as string[]).includes(id))
+        items.push({
+          icon: <Upload size={16} />,
+          text: urls[id as Asset] ? "Đổi tệp" : "Chọn tệp",
+          run: () => document.getElementById("file-" + id)?.click(),
+        });
+      // Only wires you can see: the result card also has a hidden one to the export step.
+      if (links.some((e) => e.source === id && !e.hidden))
+        items.push({ icon: <Unplug size={16} />, text: "Ngắt dây", run: cut((e) => e.source === id) });
+      else if (has("tryon") && sockets.tryon[port]?.includes(id))
+        items.push({
+          icon: <Cable size={16} />,
+          text: "Nối vào kết quả",
+          run: () => connect({ source: id, target: "tryon", sourceHandle: null, targetHandle: port }),
+        });
+      items.push({ icon: <Trash2 size={16} />, text: "Xóa node", run: () => drop(id) });
+      return [{ name: nameOf(id), items }];
+    }
+    const at = flow?.screenToFlowPosition({ x: m.x, y: m.y });
+    const list = kinds.filter((k) => k !== "text" && !hides(k));
+    if (wan) list.sort((a, b) => nameOf(a).localeCompare(nameOf(b))); // image 1, 2, 3…
+    const item = (k: Kind, run: () => void) => {
+      const I = isPhoto(k) ? ImagePlus : icons[k];
+      return { icon: <I size={16} color={colorOf(k)} />, text: nameOf(k), run };
+    };
+    return [
+      {
+        name: "Thêm node",
+        // The image cards are all alike in this mode, so one entry adds the next free one.
+        items: list
+          .filter((k) => !has(k) && (!isPhoto(k) || k === nextRef))
+          .map((k) => item(k, () => insert(k, at))),
+      },
+      { name: "Đi tới", items: list.filter(has).map((k) => item(k, () => insert(k))) },
+    ];
+  }
+  const isPhoto = (k: Kind) => wan && (photos as readonly string[]).includes(k);
+  const nameOf = (k: Kind) => (!wan ? titles[k] : k === "tryon" ? "Kết quả" : label(k));
   // Keep the send button of the result card clear of the zoom bar (phone) and the minimap.
   const room =
     window.innerWidth < 700
@@ -1990,25 +2148,10 @@ export default function Studio() {
                     c.source as Kind,
                   )
                 }
-                onConnect={(link) => {
-                  const c =
-                    hides("clip") && link.source === "video"
-                      ? { ...link, target: "clip" }
-                      : link;
-                  remember();
-                  setEdges((es) =>
-                    addEdge(
-                      edge(c.source, c.target, c.targetHandle!),
-                      es.filter(
-                        (e) =>
-                          e.target !== c.target ||
-                          e.targetHandle !== c.targetHandle ||
-                          (c.targetHandle === "refs" && e.source !== c.source),
-                      ),
-                    ),
-                  );
-                  message("");
-                }}
+                onConnect={connect}
+                onPaneContextMenu={(e) => openMenu(e)}
+                onNodeContextMenu={(e, n) => openMenu(e, { node: n.id as Kind })}
+                onEdgeContextMenu={(e, l) => openMenu(e, { edge: l.id })}
               >
                 <Background
                   variant={BackgroundVariant.Dots}
@@ -2057,6 +2200,15 @@ export default function Studio() {
                   <LayoutGrid size={16} />
                 </button>
               </div>
+              {menu && (
+                <Menu
+                  key={menu.x + "," + menu.y}
+                  x={menu.x}
+                  y={menu.y}
+                  groups={menuGroups(menu)}
+                  close={() => setMenu(undefined)}
+                />
+              )}
               {panel && (
                 <div className="drawer">
                   <h3>
@@ -2148,45 +2300,6 @@ export default function Studio() {
                       <button
                         onClick={() =>
                           change({
-                            ...preset("matte"),
-                            out: { ...outInit, pipe: "vace" },
-                          })
-                        }
-                      >
-                        T4 · Video mask
-                      </button>
-                      <button
-                        onClick={() =>
-                          change({
-                            ...preset("zone"),
-                            out: { ...outInit, pipe: "vace" },
-                          })
-                        }
-                      >
-                        Vùng cố định
-                      </button>
-                      <button
-                        onClick={() =>
-                          change({
-                            nodes: [
-                              node("video"),
-                              node("clip"),
-                              node("export", 630, 0),
-                            ],
-                            edges: [
-                              edge("video", "clip", "video"),
-                              edge("clip", "export", "video"),
-                            ],
-                            settings: { ...init },
-                            out: { ...outInit, pipe: "vace" },
-                          })
-                        }
-                      >
-                        Cắt thử · CPU
-                      </button>
-                      <button
-                        onClick={() =>
-                          change({
                             nodes: [],
                             edges: [],
                             settings: { ...init },
@@ -2234,7 +2347,8 @@ export default function Studio() {
                         Delete để xóa.
                       </p>
                       <p>
-                        Nhấp đúp nền để mở thư viện. Cuộn để zoom, kéo nền để di
+                        Nhấp chuột phải vào nền để thêm node, vào node hoặc dây
+                        để xem thao tác. Nhấp đúp nền để mở thư viện. Cuộn để zoom, kéo nền để di
                         chuyển. Nhấn F để vừa màn hình.
                       </p>
                       <p>

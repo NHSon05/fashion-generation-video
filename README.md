@@ -217,6 +217,7 @@ make run                       # open http://127.0.0.1:8000
 
 | `MODE` | Download | Disk needed | For                         |
 | ------ | -------- | ----------- | --------------------------- |
+| `auto` (default) | Nothing up front: each feature downloads its own models on first use | ~35 GB for Outfit swap, ~100 GB for the rest | Pay only for what you use |
 | `look` | 88.9 GB  | ~100 GB     | Create video, Image → Video |
 | `swap` | 24.2 GB  | ~35 GB      | Outfit swap (WearAct)       |
 | `all`  | 113.1 GB | ~125 GB     | Both                        |
@@ -265,6 +266,7 @@ Every POST needs the `X-Studio: 1` header and must come from the Studio's own or
 | `POST /api/looks`            | 1–6 `images` + `settings` (`prompt`, `seed`, `steps` 20/30/40), or `person` + `garment`. Returns a `look` job  |
 | `POST /api/looks/{id}/edits` | Correct a finished image with a `prompt`. Returns a new `look` job; the old image is kept                      |
 | `POST /api/looks/{id}/clips` | Video from an approved image: `motion`, `profile`, `seconds` 1–5, `fps` 16/24/32, `seed`. Returns a `clip` job |
+| `POST /api/suggest`          | 1–6 garment `images`. Returns `{prompt}` written with Gemini. Needs `GEMINI_API_KEY`; does not use the GPU |
 | `POST /api/swaps`            | `video` + 1–6 `images` + `settings` (`prompt`, `seconds`, `seed`). Returns a `swap` job                        |
 | `POST /api/jobs`             | A Studio v1 graph for the VACE/ComfyUI flow                                                                    |
 | `GET /api/jobs/{id}`         | State, `progress` (%), error                                                                                   |
@@ -352,7 +354,7 @@ GitHub Actions runs `make test` and `make test-ui` on every push and pull reques
 ## 13. Limits, security and data
 
 - **One trusted user.** There is no login, no permissions and no durable queue yet, and only one job runs at a time. Do not expose the API directly to the Internet. The `X-Studio` header is not a substitute for authentication.
-- **Data:** images, videos and prompts only go to the GPU machine you choose. No third-party AI service is called. Only use images and videos you have the right to process, especially photos of real people.
+- **Data:** images, videos and prompts only go to the GPU machine you choose. No third-party AI service is called, unless you set `GEMINI_API_KEY`: Outfit swap then sends each garment image as soon as you add it, and the prompt (never the video), to Google Gemini, which suggests a prompt (press Tab to use it) and describes each garment for WearAct. On the free tier Google may use that data to improve its products. Only use images and videos you have the right to process, especially photos of real people.
 - **Storage:** results live in `STUDIO_DATA/{id}/` (default `.local/jobs`) and are not cleaned up automatically. Download results before shutting the GPU machine down.
 - **Cost:** Colab shuts down after `CAP_MINUTES`. Vast does not, so you must click Destroy. Closing the tunnel or the browser tab stops neither the job nor the billing.
 - **Quality:** motion in Create video is generated from the prompt; it does not follow the motion of any source video. WearAct was benchmarked with one garment image at a time.

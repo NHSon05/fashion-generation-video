@@ -27,6 +27,7 @@ def swap(video, images, prompt, seed, w, h, fps, out):
     frames = np.frombuffer(raw, np.uint8).reshape(-1, h, w, 3)
     torch.cuda.reset_peak_memory_stats()
     print("WEARACT READY ·", len(frames), "khung", w, "x", h, flush=True)
+    print("PROMPT ·", len(images), "ảnh ·", prompt, flush=True)
     start = time.monotonic()
     enc = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}",
                             "-r", str(fps), "-i", "pipe:0", "-an", "-c:v", "libx264", "-crf", "17",
