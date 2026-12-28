@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import shutil
+import tempfile
 import threading
 import time
 import traceback
@@ -14,6 +15,7 @@ from pathlib import Path
 from typing import Annotated
 from urllib.parse import urlparse
 
+import httpx
 from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -180,6 +182,7 @@ def info():
     return {
         "engine": ENGINE,
         "ffmpeg": bool(shutil.which("ffmpeg") and shutil.which("ffprobe")),
+        "gemini": bool(fashion.GEMINI_KEY),  # garment images go to Google
     }
 
 
@@ -441,6 +444,31 @@ def new_swap(
         return enqueue(claim, "swap" + cfg.model_dump_json() + json.dumps(names),
                        [("video", "src", video, 100), *garments],
                        dict(kind="swap", swap=cfg.model_dump(), images=names), produce)
+
+
+@app.post("/api/suggest")
+def suggest(images: Annotated[list[UploadFile], File()]):
+    """A ready prompt for these garment images. Uses Gemini, not the GPU, so it also works while a job runs."""
+    if not fashion.GEMINI_KEY:
+        raise HTTPException(409, "Chưa bật Gemini. Đặt GEMINI_API_KEY rồi khởi động lại API.")
+    if len(images) > fashion.MAX_IMAGES or any(not f.size or f.size > 20 * 1024**2 for f in images):
+        raise HTTPException(422, f"Tối đa {fashion.MAX_IMAGES} ảnh, mỗi ảnh 20 MiB.")
+    with tempfile.TemporaryDirectory() as tmp:
+        paths = [Path(tmp) / f"image{i}" for i in range(len(images))]
+        try:
+            for path, file in zip(paths, images):
+                with path.open("wb") as dest:
+                    shutil.copyfileobj(file.file, dest)
+                media.still(path)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        try:
+            return {"prompt": fashion.suggest(fashion.describe(paths))}
+        except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+            code = getattr(getattr(exc, "response", None), "status_code", "")
+            print("Gemini không gợi ý được prompt ·", type(exc).__name__, code, flush=True)
+            raise HTTPException(502, "Gemini đã hết lượt miễn phí, thử lại sau." if code == 429
+                                else "Gemini chưa đọc được ảnh.") from exc
 
 
 def lookup(key):

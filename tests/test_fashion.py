@@ -8,6 +8,7 @@ import sys
 import tempfile
 import threading
 import time
+import unicodedata
 import unittest
 import uuid
 from pathlib import Path
@@ -258,12 +259,101 @@ class FashionApiTest(unittest.TestCase):
         self.assertEqual(self.codecs(job["id"]), ["video", "audio"])  # the clip keeps its sound
         self.assertEqual(self.client.get(f"/api/jobs/{job['id']}/video").status_code, 200)
 
-    def test_swap_prompt_names_every_image(self):
-        text = fashion.swap_prompt(3, "Mặc áo ở Ảnh 1 và quần [image3], ảnh 2 người giữ nguyên.")
-        self.assertIn("Mặc áo ở [image1] và quần [image3], ảnh 2 người giữ nguyên.", text)
-        self.assertIn("garment in [image2]", text)  # not mentioned, so it gets the standard line
-        self.assertNotIn("garment in [image1]", text)
-        self.assertNotIn("Garment details", text)
+    def test_swap_prompt_sends_only_the_images_asked_for(self):
+        for prompt, used in {
+            "": [1, 2, 3],
+            "màu đen, ảnh 2 người giữ nguyên": [1, 2, 3],  # two people, not image 2
+            "chỉ mặc quần ở ảnh thứ 3": [3],
+            "ảnh 1 và 3": [1, 3],
+            "ảnh 1, 2 và 3": [1, 2, 3],
+            "mặc áo ở ảnh 1 và 2 túi trước": [1],  # two pockets, not image 2
+            "Mặc áo ở Ảnh 1, quần [image3]": [1, 3],
+            "không mặc quần ở ảnh 2": [1, 3],
+            "bỏ ảnh 2 và ảnh 3": [1],
+            "mặc quần ảnh 3 thay vì ảnh 2": [3],
+            "bỏ áo khoác và mặc quần ở ảnh 3": [3],
+            unicodedata.normalize("NFD", "quần ở ảnh 2"): [2],
+        }.items():
+            self.assertEqual(fashion.swap_prompt(3, prompt)[0], used, prompt)
+        # Images are renumbered from 1, and each line says which garment to replace.
+        text = fashion.swap_prompt(3, "Mặc áo ở ảnh 1 và quần ở ảnh 3.")[1]
+        self.assertIn("replace the upper-body garment worn by the person in the video with the garment in [image1]", text)
+        self.assertIn("replace the bottoms worn by the person in the video with the garment in [image2]", text)
+        self.assertIn("Mặc áo ở [image1] và quần ở [image2].", text)
+        self.assertNotIn("[image3]", text)
+
+    def gemini(self, *kinds):
+        """Stand-in for Google's answer; the nth new image is kinds[n]. Returns the requests made."""
+        kinds, calls, dumps = list(kinds), [], json.dumps
+
+        def post(url, json, headers, timeout):
+            calls.append(json)
+            request = httpx.Request("POST", url)
+            if not kinds and len(json["input"]) > 1:
+                return httpx.Response(429, request=request)
+            answer = {"notes": "Keep the shoes."} if len(json["input"]) == 1 else {"garments": [
+                {"type": k, "description": f"blue [item] {k}.", "name": f"đồ 2 {k}, xanh"}
+                for k in (kinds.pop(0) for _ in json["input"][1:])]}
+            return httpx.Response(200, request=request, json={"steps": [
+                {"type": "thought"}, {"type": "model_output", "content": [{"type": "text", "text": dumps(answer)}]}]})
+
+        tmp = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.object(fashion, "CAPTIONS", Path(tmp) / "captions"))
+        self.enterContext(patch.object(fashion, "GEMINI_KEY", "k"))
+        self.enterContext(patch.object(fashion.httpx, "post", post))
+        return calls
+
+    def test_suggested_prompt(self):
+        send = lambda *names: self.client.post("/api/suggest", headers={"X-Studio": "1"}, files=[
+            ("images", (n, (self.folder / n).read_bytes(), "image/png")) for n in names])
+        for name, color in {"g1.png": "red", "g2.png": "blue", "g3.png": "green"}.items():
+            image(self.folder, name, color)
+        self.assertEqual(send("g1.png").status_code, 409)  # no key: nothing leaves the machine
+        calls = self.gemini("top", "bottoms", "bottoms")
+        self.assertEqual(send("g1.png").json(), {"prompt": "Mặc đồ top xanh ở ảnh 1"})
+        # One garment per place, and only the new images are sent.
+        self.assertEqual(send("g1.png", "g2.png", "g3.png").json(),
+                         {"prompt": "Mặc đồ top xanh ở ảnh 1 và đồ bottoms xanh ở ảnh 2"})
+        self.assertEqual([len(c["input"]) - 1 for c in calls], [1, 2])
+        self.assertIs(calls[0]["store"], False)
+        self.assertEqual(send("person.png").status_code, 502)  # out of free requests
+        # A dress takes the place of top and bottoms; a name cannot throw its image out.
+        self.assertEqual(fashion.suggest([["dress", "", "váy đỏ"], ["top", "", "áo"], ["shoes", "", "giày"]]),
+                         "Mặc váy đỏ ở ảnh 1 và giày ở ảnh 3")
+        self.assertEqual(fashion.suggest([["top", "", "áo bỏ túi"]]), "Mặc ảnh 1")
+
+    def test_swap_with_gemini_descriptions(self):
+        """Real describe() and swap(); only Google's answer and the model process are stand-ins."""
+        calls, jobs, records = self.gemini("top", "bottoms", "bottoms"), [], []
+        t = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        for name, color in {"a": "red", "b": "blue", "c": "green", "d": "gray"}.items():
+            image(t, name + ".png", color).rename(t / name)
+        with patch.object(fashion, "wearact", lambda report: ({}, t)), patch.dict("os.environ", FASHION_ROOT=str(t)), \
+                patch.object(fashion, "worker", lambda *a, job, **k: jobs.append(job)):
+            run = lambda prompt, parts="abc": fashion.swap(t, fashion.Swap(prompt=prompt), list(parts), (480, 832),
+                                                           lambda status, **f: records.append(f))
+            run("mặc áo ở ảnh 1 và quần ở ảnh 3, giữ giày")
+            text = jobs[0]["prompt"]
+            self.assertEqual([Path(p).name for p in jobs[0]["images"]], ["a", "c"])
+            self.assertIn("replace the upper-body garment worn by the person in the video with the blue item top in [image1]", text)
+            self.assertIn("replace the bottoms worn by the person in the video with the blue item bottoms in [image2]", text)
+            self.assertIn(" Keep the shoes. ", text)
+            self.assertNotIn("giày", text)  # Gemini's English takes its place
+            self.assertTrue(records[-1]["described"])
+            run("mặc áo ở ảnh 1 và quần ở ảnh 3, giữ giày")
+            self.assertEqual(len(calls), 2)  # known images and prompts are not sent again
+            with self.assertRaisesRegex(ValueError, "Ảnh 2 và ảnh 3 đều là quần"):
+                run("")
+            run("mặc quần ảnh 2 và quần ảnh 3")  # asked for by name: the user decides
+            self.assertRegex(calls[1]["input"][0]["text"], "every change to a garment")  # "make it black" must survive
+            with patch.object(fashion, "wishes", side_effect=httpx.ConnectError("busy")):  # only the translation fails
+                run("mặc áo ở ảnh 1, đổi sang màu đen")
+            self.assertIn("blue item top in [image1]", jobs.pop()["prompt"])
+            self.assertIn("đổi sang màu đen", records[-1]["instruction"])
+            run("", "d")  # Gemini refuses: the basic instruction still makes the video
+            self.assertEqual(len(jobs), 4)
+            self.assertIn("garment in [image1]", jobs[3]["prompt"])
+            self.assertFalse(records[-1]["described"])
 
     def test_swap_engine_with_stand_in_worker(self):
         """Real fashion.swap and worker(), with a tiny script in place of WearAct."""

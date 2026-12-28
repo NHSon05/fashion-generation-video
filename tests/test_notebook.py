@@ -96,7 +96,8 @@ class FashionNotebookTest(unittest.TestCase):
         data = Path(self.enterContext(tempfile.TemporaryDirectory()))
         (data / "a").mkdir()
         record = data / "a/record.json"
-        env = dict(subprocess=git, APP="", PY="", DATA=data, ENGINE_ENV={}, origin="", json=json,
+        secrets = SimpleNamespace(get=lambda name: "k", SecretNotFoundError=KeyError, NotebookAccessError=OSError)
+        env = dict(userdata=secrets, subprocess=git, APP="", PY="", DATA=data, ENGINE_ENV={}, origin="", json=json,
                    open=lambda *a: None)
         old = env["api"] = Api()  # running since before this check existed
         record.write_text('{"status": "rendering"}')
