@@ -452,42 +452,38 @@ class StudioUI(unittest.TestCase):
         page.locator(".composer").get_by_label("Prompt").click(button="right")
         expect(menu).to_have_count(0)
 
-    def test_workflow_prompt_suggestion(self):
+    def test_workflow_gemini_reads_images_only_when_asked(self):
         page, asked = self.p, []
         page.route("**/api/info", lambda r: r.fulfill(json={"engine": "check", "ffmpeg": True, "gemini": True}))
 
         def suggest(route):
             asked.append(route.request.post_data_buffer.count(b'name="images"'))
-            route.fulfill(json={"prompt": f"Mặc bộ {asked[-1]} ở ảnh {asked[-1]}"})
+            if len(asked) == 1:
+                return route.fulfill(status=502, json={"detail": "Gemini chưa đọc được ảnh."})
+            route.fulfill(json={"prompt": "Người ở ảnh 1 mặc áo ở ảnh 2"})
 
         page.route("**/api/suggest", suggest)
         page.reload()
         self.open_photos()
-        self.photo("Ảnh 1", "shirt.png")
-        page.wait_for_timeout(700)
-        self.assertEqual(asked, [])  # only for outfit changes
-        self.mode("Thay đồ")
         prompt, offer = page.get_by_label("Prompt", exact=True), page.locator(".offer")
+        prompt.fill("")
+        expect(offer).to_have_count(0)  # no image yet
+        self.photo("Ảnh 1", "person.png")
+        self.photo("Ảnh 2", "shirt.png")
         expect(offer).to_be_visible()
-        expect(prompt).to_have_attribute("placeholder", "Mặc bộ 1 ở ảnh 1")
-        expect(page.locator(".composer")).to_contain_text("gửi tới Google Gemini")
-        prompt.press("Tab")
-        expect(prompt).to_have_value("Mặc bộ 1 ở ảnh 1")
-        expect(prompt).to_be_focused()
+        self.mode("Thay đồ")  # WearAct works alone
         expect(offer).to_have_count(0)
-        prompt.press("Tab")  # nothing waits: Tab moves on
-        expect(prompt).not_to_be_focused()
-        # An untouched suggestion follows new images; the user's own words are never replaced.
-        self.photo("Ảnh 2", "shoes.png")
-        expect(offer).to_contain_text("Mặc bộ 2 ở ảnh 2")
+        self.mode("Tạo video")
+        page.wait_for_timeout(700)
+        self.assertEqual(asked, [])  # adding images sends nothing
         offer.click()
-        expect(prompt).to_have_value("Mặc bộ 2 ở ảnh 2")
-        prompt.fill("Mặc áo ảnh 1")
-        self.photo("Ảnh 3", "third.png")
-        page.wait_for_timeout(900)
-        self.assertEqual(asked, [1, 2, 3])
+        expect(page.get_by_text("Gemini chưa đọc được ảnh.").first).to_be_visible()
+        prompt.press("Tab")
+        expect(prompt).to_have_value("Người ở ảnh 1 mặc áo ở ảnh 2")
+        self.assertEqual(asked, [2, 2])
         expect(offer).to_have_count(0)
-        expect(prompt).to_have_value("Mặc áo ảnh 1")
+        prompt.press("Tab")  # the prompt has words: Tab moves on
+        expect(prompt).not_to_be_focused()
 
     def test_workflow_failed_picture_makes_no_video(self):
         clips = self.fake_photos(lambda r: r.fulfill(json={"id": "l", "status": "failed", "error": "GPU thiếu VRAM."}))
