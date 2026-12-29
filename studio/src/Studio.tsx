@@ -430,10 +430,8 @@ type Tools = {
   setOut: (o: Partial<Out>) => void;
   setPipe: (p: Pipe) => void;
   engine?: string;
-  gemini?: boolean;
-  tip?: Tip;
-  offer?: string; // the suggestion, while the prompt is empty or still the last one
-  accept: () => void;
+  ask?: () => void; // let Gemini write the prompt from the images
+  asking: boolean;
   version?: Version;
   versions: number;
   label: (k: Kind) => string;
@@ -446,7 +444,6 @@ type Tools = {
   locked: boolean;
   step: Job | null; // the running picture or video job
 };
-type Tip = { key: string; prompt?: string; error?: string };
 const titles: Record<Kind, string> = {
   source: "Load Model Video",
   video: "Load Video",
@@ -536,9 +533,7 @@ function Composer({ t, still }: { t: Tools; still: boolean }) {
       <textarea
         aria-label="Prompt"
         placeholder={
-          t.offer
-            ? t.offer
-            : wear
+          wear
             ? "Không bắt buộc. Ví dụ: mặc áo ở ảnh 1 và quần ở ảnh 2, giữ nguyên giày. Tiếng Anh thường cho kết quả tốt hơn."
             : wan
             ? "Ví dụ: người ở ảnh 1 và người ở ảnh 2 mặc váy ảnh 3, đi dạo trên bãi biển ảnh 4"
@@ -551,24 +546,18 @@ function Composer({ t, still }: { t: Tools; still: boolean }) {
           wear ? setOut({ wear: e.target.value }) : patch({ prompt: e.target.value })
         }
         onKeyDown={(e) => {
-          if (!t.offer || e.key !== "Tab" || e.shiftKey) return;
-          e.preventDefault(); // only while a suggestion waits; the next Tab moves on as usual
-          t.accept();
+          if (!t.ask || t.asking || e.key !== "Tab" || e.shiftKey) return;
+          e.preventDefault(); // only while the prompt is empty; otherwise Tab moves on as usual
+          t.ask();
         }}
       />
       <span className="count">{prompt.length}/1500</span>
-      {wear && t.gemini && (
+      {t.ask && (
         <>
-          {t.offer ? (
-            <button className="offer" onClick={t.accept}>
-              <kbd>Tab</kbd> {prompt ? "Gợi ý mới: " + t.offer : "Dùng gợi ý này"}
-            </button>
-          ) : (
-            t.tip && !t.tip.prompt && (
-              <small role="status">{t.tip.error || "Gemini đang xem ảnh để gợi ý prompt…"}</small>
-            )
-          )}
-          <small>Ảnh trang phục và prompt được gửi tới Google Gemini ngay khi bạn thêm ảnh. Video thì không.</small>
+          <button className="offer" disabled={t.asking} onClick={t.ask}>
+            {t.asking ? "Gemini đang đọc ảnh…" : <><kbd>Tab</kbd> Gemini đọc ảnh và viết prompt</>}
+          </button>
+          <small>Chỉ khi bạn bấm, các ảnh này mới được gửi tới Google Gemini.</small>
         </>
       )}
       {used.length < t.sent.length && (
@@ -1502,33 +1491,6 @@ export default function Studio() {
     (k) => k !== "matte" && k !== "source" && has(k) && linked(k) && files[k],
   );
   const film = has("source") && linked("source") ? files.source : undefined;
-  // Gemini looks at new garment images and offers a prompt; Tab takes it.
-  const [tip, setTip] = useState<Tip>();
-  const taken = useRef("");
-  const garments = wear && info?.gemini
-    ? JSON.stringify(sent.map((k) => [files[k]!.name, files[k]!.size, files[k]!.lastModified]))
-    : "[]";
-  useEffect(() => {
-    if (garments === "[]") return;
-    const stop = new AbortController();
-    const wait = setTimeout(async () => {
-      const body = new FormData();
-      for (const k of sent) body.append("images", files[k]!);
-      try {
-        const r = await fetch("/api/suggest", { method: "POST", headers: { "X-Studio": "1" }, body, signal: stop.signal });
-        const d = await r.json();
-        setTip({ key: garments, ...(r.ok ? { prompt: d.prompt } : { error: String(d.detail) }) });
-      } catch {
-        if (!stop.signal.aborted) setTip({ key: garments, error: "Chưa lấy được gợi ý prompt." });
-      }
-    }, 500);
-    return () => {
-      clearTimeout(wait);
-      stop.abort();
-    };
-  }, [garments]);
-  const hint = garments === "[]" ? undefined : tip?.key === garments ? tip : { key: "" };
-  const offer = hint?.prompt && hint.prompt !== out.wear && (!out.wear || out.wear === taken.current) ? hint.prompt : undefined;
   const label = (k: Kind) => {
     if (!wan || !(photos as readonly string[]).includes(k)) return title[k];
     const empty = photos.filter((p) => has(p) && !sent.includes(p));
@@ -1538,6 +1500,27 @@ export default function Studio() {
   const parts = [...(wear && film ? [film] : []), ...sent.map((k) => files[k]!)];
   const picked = JSON.stringify(parts.map((f) => [f.name, f.size, f.lastModified]));
   const prompt = (wear ? out.wear : cfg.prompt).trim();
+  // Gemini reads the images only when asked, and only to write the prompt of a new picture.
+  const [asking, setAsking] = useState(false);
+  const current = useRef("");
+  current.current = picked + prompt;
+  async function ask() {
+    const from = current.current, body = new FormData();
+    for (const k of sent) body.append("images", files[k]!);
+    message("");
+    setAsking(true);
+    try {
+      const r = await fetch("/api/suggest", { method: "POST", headers: { "X-Studio": "1" }, body });
+      const d = await r.json();
+      if (!r.ok) throw new Error(String(d.detail));
+      // Images or words changed meanwhile: the answer no longer fits.
+      if (current.current === from) patch({ prompt: d.prompt });
+    } catch (e) {
+      message(e instanceof TypeError || e instanceof SyntaxError ? "Chưa gọi được Gemini. Thử lại sau." : (e as Error).message);
+    } finally {
+      setAsking(false);
+    }
+  }
   // After a reload the files are gone, which does not make the result stale.
   const fresh =
     !!version &&
@@ -1765,13 +1748,9 @@ export default function Studio() {
     setOut,
     setPipe,
     engine: info?.engine,
-    gemini: info?.gemini,
-    tip: hint,
-    offer,
-    accept: () => {
-      taken.current = offer!;
-      setOut({ wear: offer! });
-    },
+    ask: out.pipe === "wan" && info?.gemini && !prompt && sent.length > 0 &&
+      sent.every((k) => files[k]!.type.startsWith("image/")) ? ask : undefined,
+    asking,
     version,
     versions: runs.length,
     busy: wanBusy,

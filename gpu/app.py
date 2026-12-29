@@ -182,7 +182,7 @@ def info():
     return {
         "engine": ENGINE,
         "ffmpeg": bool(shutil.which("ffmpeg") and shutil.which("ffprobe")),
-        "gemini": bool(fashion.GEMINI_KEY),  # garment images go to Google
+        "gemini": bool(fashion.GEMINI_KEY),  # images go to Google when the user asks for a prompt
     }
 
 
@@ -448,7 +448,7 @@ def new_swap(
 
 @app.post("/api/suggest")
 def suggest(images: Annotated[list[UploadFile], File()]):
-    """A ready prompt for these garment images. Uses Gemini, not the GPU, so it also works while a job runs."""
+    """A prompt for a picture made from these images. Uses Gemini, not the GPU, so it also works while a job runs."""
     if not fashion.GEMINI_KEY:
         raise HTTPException(409, "Chưa bật Gemini. Đặt GEMINI_API_KEY rồi khởi động lại API.")
     if len(images) > fashion.MAX_IMAGES or any(not f.size or f.size > 20 * 1024**2 for f in images):
@@ -463,7 +463,7 @@ def suggest(images: Annotated[list[UploadFile], File()]):
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         try:
-            return {"prompt": fashion.suggest(fashion.describe(paths))}
+            return {"prompt": fashion.suggest(paths)}
         except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
             code = getattr(getattr(exc, "response", None), "status_code", "")
             print("Gemini không gợi ý được prompt ·", type(exc).__name__, code, flush=True)
