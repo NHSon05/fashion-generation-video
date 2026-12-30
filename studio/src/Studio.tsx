@@ -568,6 +568,7 @@ type Tools = {
   versions: number;
   label: (k: Kind) => string;
   edit: (text: string) => void;
+  lift: (px: number) => void; // move the canvas view up
   back: () => void;
   approve: () => void;
   busy: boolean;
@@ -632,19 +633,17 @@ function Composer({ t, still }: { t: Tools; still: boolean }) {
     <Numeric label={label} min={min} max={max} value={c[key]}
       onChange={(v) => patch({ [key]: v })} />
   );
+  // A growing prompt must not push the send button below the canvas.
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = box.current!, canvas = el.closest(".canvas");
+    if (!canvas || !el.contains(document.activeElement)) return;
+    const over = el.getBoundingClientRect().bottom + 12 - canvas.getBoundingClientRect().bottom;
+    if (over > 0) t.lift(over);
+  }, [prompt, out.motion]);
   return (
-    <div className="composer nodrag nowheel nopan">
+    <div className="composer nodrag nowheel nopan" ref={box}>
       <div className="refs">
-        {!vace && (
-          <button
-            title={t.addRef ? "Thêm ảnh" : "Tối đa 6 ảnh"}
-            aria-label="Thêm ảnh"
-            disabled={!t.addRef}
-            onClick={t.addRef}
-          >
-            <Plus size={18} />
-          </button>
-        )}
         {shown.map((k, i) => (
             <button
               key={k}
@@ -662,6 +661,7 @@ function Composer({ t, still }: { t: Tools; still: boolean }) {
             </button>
           ))}
       </div>
+      {wan && <b className="field">Ghép ảnh</b>}
       <textarea
         aria-label="Prompt"
         placeholder={
@@ -671,7 +671,7 @@ function Composer({ t, still }: { t: Tools; still: boolean }) {
             ? "Ví dụ: người ở ảnh 1 và người ở ảnh 2 mặc váy ảnh 3, đi dạo trên bãi biển ảnh 4"
             : "Mô tả trang phục và những gì cần giữ nguyên…"
         }
-        rows={4}
+        rows={2}
         maxLength={1500}
         value={prompt}
         onChange={(e) =>
@@ -683,44 +683,35 @@ function Composer({ t, still }: { t: Tools; still: boolean }) {
           t.ask();
         }}
       />
-      <span className="count">{prompt.length}/1500</span>
+      {prompt.length > 1200 && <span className="count">{prompt.length}/1500</span>}
       {t.ask && (
-        <>
+        <div className="ask">
           <button className="offer" disabled={t.asking} onClick={t.ask}>
-            {t.asking ? "Gemini đang đọc ảnh…" : <><kbd>Tab</kbd> Gemini đọc ảnh và viết prompt</>}
+            {t.asking ? "Gemini đang đọc ảnh…" : <><kbd>Tab</kbd> Gemini viết giúp</>}
           </button>
-          <small>Chỉ khi bạn bấm, các ảnh này mới được gửi tới Google Gemini.</small>
-        </>
+          <small>Bấm sẽ gửi ảnh tới Google</small>
+        </div>
       )}
       {used.length < t.sent.length && (
         <small role="status">
           {used.length
-            ? `Theo prompt, chỉ mặc ${used.map(t.label).join(", ")}. Các ảnh khác không được gửi tới model.`
-            : "Prompt đang bỏ hết ảnh trang phục."}
+            ? `Theo prompt, chỉ mặc ${used.map(t.label).join(", ")}`
+            : "Prompt đang bỏ hết ảnh trang phục"}
         </small>
       )}
+      {wan && shown.length > 3 && <small>Trên 3 ảnh dễ lẫn khuôn mặt hoặc trang phục</small>}
       {wan && (
-        <textarea
-          className="motion"
-          aria-label="Chuyển động"
-          placeholder="Chuyển động (tùy chọn): xoay vai, bước tới, máy quay cố định…"
-          rows={2}
-          maxLength={1500}
-          value={out.motion}
-          onChange={(e) => setOut({ motion: e.target.value })}
-        />
-      )}
-      {wan && shown.length > 3 && (
-        <small>
-          Qwen cho kết quả tốt nhất với 1–3 ảnh. Nhiều ảnh hơn dễ lẫn khuôn mặt
-          hoặc trang phục.
-        </small>
-      )}
-      {wear && (
-        <small>
-          Mọi ảnh đang nối đều là trang phục để mặc vào: xóa dây của ảnh người
-          hoặc ảnh nền. WearAct chỉ dùng phi thương mại.
-        </small>
+        <>
+          <b className="field line">Chuyển động</b>
+          <textarea
+            aria-label="Chuyển động"
+            placeholder="Không bắt buộc. Ví dụ: xoay vai, bước tới, máy quay cố định"
+            rows={1}
+            maxLength={1500}
+            value={out.motion}
+            onChange={(e) => setOut({ motion: e.target.value })}
+          />
+        </>
       )}
       <div
         className="pills"
@@ -1880,6 +1871,10 @@ export default function Studio() {
     versions: runs.length,
     busy: wanBusy,
     edit: editLook,
+    lift: (px: number) => {
+      const v = flow?.getViewport();
+      if (v) flow!.setViewport({ ...v, y: v.y - px });
+    },
     back,
     approve: makeShot,
     run: go,

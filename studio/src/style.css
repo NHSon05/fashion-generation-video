@@ -752,19 +752,53 @@ label.placeholder:hover {
   color: #fff;
   font-size: 10px;
 }
-.composer textarea {
-  margin: 0;
-  min-height: 84px;
-  border: 0;
-  padding: 4px 2px;
-  background: none;
-  font-size: 13.5px;
+.composer:focus-within {
+  border-color: #6680ad;
 }
-.composer .motion {
+.composer textarea {
   min-height: 46px;
-  padding-top: 9px;
+  margin: 0;
+  padding: 0 2px;
+  border: 0;
+  outline: 0; /* the whole box shows the focus */
+  background: none;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.composer textarea[aria-label="Prompt"] {
+  min-height: 84px;
+}
+/* Where the box can grow with its text, it starts small; elsewhere it keeps its size and drag handle. */
+@supports (field-sizing: content) {
+  .composer textarea,
+  .composer textarea[aria-label="Prompt"] {
+    field-sizing: content;
+    resize: none;
+    min-height: 21px;
+    max-height: 84px;
+  }
+  .composer textarea[aria-label="Prompt"] {
+    min-height: 42px;
+  }
+}
+.composer textarea::placeholder {
+  color: #9094a0;
+}
+.composer .field {
+  margin-bottom: -5px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+.composer .field.line {
+  padding-top: 10px;
   border-top: 1px solid #ffffff1a;
-  border-radius: 0;
+}
+.composer .ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 }
 .count {
   justify-self: end;
