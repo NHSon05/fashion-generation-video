@@ -322,7 +322,8 @@ Checks before renting:
 ## 11. Repository layout
 
 ```
-studio/src/        UI: Studio.tsx (Workflow, tabs, job tracking), LookVideo.tsx (Image → Video tab)
+studio/src/        UI: Studio.tsx (Workflow, tabs), LookVideo.tsx (Image → Video tab),
+                   shared.tsx (job tracking, API calls, fields and menu that both use)
 studio/public/     plan.html (Plan tab)
 gpu/app.py         FastAPI: endpoints, bounded FIFO queue, duplicate protection, recovery on restart
 gpu/fashion.py     fashion engine: model download, pinned libraries, worker runs, time limits

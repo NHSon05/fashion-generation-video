@@ -2,185 +2,21 @@
 
 import { useEffect, useState } from "react";
 import { Check, Download, ImagePlus, Play, Shirt, User } from "lucide-react";
+import {
+  Numeric, Photo, Pick, PromptBox, SEED_MAX, Status,
+  ended, jobFile, nextSeed, post, restored, running, storage, usePoll, type Job,
+} from "./shared";
 
 // Model photo + garment → Qwen look (approve) → Wan clip. Mirrors notebooks/Fashion-TryOn-Colab-A100.ipynb.
-export type Job = {
-  id: string;
-  status: string;
-  ai?: boolean;
-  error?: string;
-  log?: string;
-  seconds?: number;
-  progress?: number | null; // percent of the current phase, when the engine knows it
-};
-export const words: Record<string, string> = {
-  restoring: "Đang mở lại",
-  sending: "Đang tải lên",
-  queued: "Đang đợi",
-  preparing: "Kiểm tra ảnh",
-  validated: "Đã kiểm tra",
-  submitting: "Chuẩn bị",
-  rendering: "Đang chạy model",
-  done: "Đã xong",
-  failed: "Lỗi",
-};
 const profiles = {
   test: "test · 320 × 480 · 17 khung",
   "3s": "3s · 320 × 480 · 49 khung",
   "3s_HQ": "3s_HQ · 480 × 720 · 49 khung",
 };
-// A job from before a reload. Its real status comes with the first poll.
-export const restored = (id?: string | null): Job | null =>
-  id ? { id, status: "restoring" } : null;
-export const running = (j: Job | null) =>
-  !ended(j) && j!.status !== "restoring";
-export const ended = (j: Job | null) =>
-  !j || ["done", "failed"].includes(j.status);
-
-export async function post(
-  url: string,
-  body: FormData,
-  id: string = crypto.randomUUID(),
-) {
-  // One id per click: a resend after a lost response gets the same job back.
-  const headers = { "X-Studio": "1", "X-Request-Id": id };
-  for (let tries = 3; ; tries--) {
-    try {
-      const r = await fetch(url, { method: "POST", headers, body });
-      const j = await r.json();
-      if (!r.ok)
-        throw Error(
-          typeof j.detail === "string"
-            ? j.detail
-            : "Kiểm tra lại ảnh và thông số.",
-        );
-      return j.id as string;
-    } catch (e) {
-      if (!(e instanceof TypeError) || tries <= 1) throw e;
-      await new Promise((ok) => setTimeout(ok, 1500));
-    }
-  }
-}
-
-const lost = "Mất kết nối. Đang thử lại, không gửi lại tác vụ.";
-export function usePoll(
-  job: Job | null,
-  set: (j: Job) => void,
-  message: (m: string) => void,
-) {
-  useEffect(() => {
-    if (!job?.id || ended(job)) return;
-    let stop = false,
-      down = false,
-      t = 0;
-    const tick = async () => {
-      try {
-        const r = await fetch("/api/jobs/" + job.id);
-        if (stop) return;
-        if (r.status === 404)
-          return set({
-            ...job,
-            status: "failed",
-            error: "Máy chủ không còn tác vụ này.",
-          });
-        if (!r.ok) throw Error();
-        const j = await r.json();
-        if (stop) return;
-        if (down) message("");
-        down = false;
-        set(j);
-      } catch {
-        if (stop) return;
-        down = true;
-        message(lost);
-      }
-      if (!stop) t = window.setTimeout(tick, 1500);
-    };
-    tick();
-    return () => {
-      stop = true;
-      clearTimeout(t);
-    };
-  }, [job?.id, job?.status]);
-}
-
-export function Photo({
-  label,
-  file,
-  pick,
-  Icon,
-}: {
-  label: string;
-  file?: File;
-  pick: (f?: File) => void;
-  Icon: typeof User;
-}) {
-  const [url, setUrl] = useState("");
-  useEffect(() => {
-    if (!file) return setUrl("");
-    const u = URL.createObjectURL(file);
-    setUrl(u);
-    return () => URL.revokeObjectURL(u);
-  }, [file]);
-  return (
-    <label className="lv-photo">
-      {!url ? (
-        <Icon size={30} />
-      ) : (
-        <img src={url} alt={label + " đã chọn"} />
-      )}
-      <span>{file?.name || label}</span>
-      <input
-        type="file"
-        hidden
-        aria-label={label}
-        accept="image/jpeg,image/png,image/webp"
-        onChange={(e) => {
-          pick(e.target.files?.[0]);
-          e.target.value = "";
-        }}
-      />
-    </label>
-  );
-}
-
-export function Progress({ job }: { job: Job | null }) {
-  if (!job || ended(job)) return null;
-  // Without a value the native bar shows "working, length unknown".
-  const p = job.progress ?? undefined;
-  return (
-    <div className="progress">
-      <progress aria-label="Tiến trình" max={100} value={p} />
-      <span>{p === undefined ? "…" : p + "%"}</span>
-    </div>
-  );
-}
-
-export function Status({ job }: { job: Job | null }) {
-  if (!job) return null;
-  return (
-    <>
-      <Progress job={job} />
-      <p
-        className={"lv-status" + (job.status === "failed" ? " bad" : "")}
-        role="status"
-      >
-        {words[job.status] || job.status}
-        {job.seconds ? ` · ${Math.round(job.seconds)} s` : ""}
-        {job.status === "failed"
-          ? " · " + job.error
-          : job.log && !ended(job)
-            ? " · " + job.log
-            : ""}
-      </p>
-    </>
-  );
-}
-
 const KEY = "fashion.look";
 function savedLook(): { look?: string; clip?: string; approved?: boolean } {
   try {
-    return JSON.parse(localStorage.getItem(KEY) || "{}");
+    return JSON.parse(storage.get(KEY) || "{}");
   } catch {
     return {};
   }
@@ -222,12 +58,7 @@ export function LookVideo({
   useEffect(() => onBusy(live), [live]);
   // The job ids survive a reload, so a paid GPU run is not lost.
   useEffect(() => {
-    try {
-      localStorage.setItem(
-        KEY,
-        JSON.stringify({ look: look?.id, clip: clip?.id, approved }),
-      );
-    } catch {}
+    storage.set(KEY, JSON.stringify({ look: look?.id, clip: clip?.id, approved }));
   }, [look?.id, clip?.id, approved]);
   // Any change to what the look is made from makes the current look stale.
   const stale = () => {
@@ -241,7 +72,7 @@ export function LookVideo({
     if (!person || !garment)
       return message("Chọn ảnh người mẫu và ảnh trang phục.");
     // Any changed input clears the look, so one still here had these inputs: the same seed would only repeat it.
-    const next = look && look.status !== "failed" ? (seed + 1) % 2147483648 : seed;
+    const next = look && look.status !== "failed" ? nextSeed(seed) : seed;
     const body = new FormData();
     body.set(
       "settings",
@@ -301,38 +132,19 @@ export function LookVideo({
         </div>
         <label>
           Prompt thay đồ
-          <textarea
-            aria-label="Prompt thay đồ"
+          <PromptBox
+            label="Prompt thay đồ"
             rows={5}
-            maxLength={1500}
             placeholder="Để trống: dùng prompt mặc định của notebook (giữ mặt, tay, tư thế, nền; thay đúng trang phục ở ảnh 2)."
             value={edit}
-            onChange={(e) => (setEdit(e.target.value), stale())}
+            onChange={(v) => (setEdit(v), stale())}
           />
         </label>
         <div className="lv-row">
-          <label>
-            Seed
-            <input
-              aria-label="Seed ảnh"
-              type="number"
-              min={0}
-              max={2147483647}
-              value={seed}
-              onChange={(e) => (setSeed(Number(e.target.value)), stale())}
-            />
-          </label>
-          <label>
-            Bước Qwen
-            <select
-              value={steps}
-              onChange={(e) => (setSteps(+e.target.value), stale())}
-            >
-              {[20, 30, 40].map((n) => (
-                <option key={n}>{n}</option>
-              ))}
-            </select>
-          </label>
+          <Numeric className="" label="Seed" name="Seed ảnh" min={0} max={SEED_MAX} value={seed}
+            onChange={(v) => (setSeed(v), stale())} />
+          <Pick className="" label="Bước Qwen" value={steps} options={[20, 30, 40].map((n) => [n, `${n}`])}
+            onChange={(v) => (setSteps(+v), stale())} />
         </div>
         <button className="lv-go" disabled={sendingLook || clip?.status === "sending"} onClick={makeLook}>
           <ImagePlus size={16} />
@@ -348,7 +160,7 @@ export function LookVideo({
             <img
               className="lv-look"
               alt="Ảnh thử đồ"
-              src={`/api/jobs/${look!.id}/image`}
+              src={jobFile(look!.id, "image")}
             />
             <p className="lv-note">
               {look!.ai
@@ -375,30 +187,16 @@ export function LookVideo({
         <h2>3 · Video</h2>
         <label>
           Prompt chuyển động
-          <textarea
-            aria-label="Prompt chuyển động"
+          <PromptBox
+            label="Prompt chuyển động"
             rows={4}
-            maxLength={1500}
             placeholder="Để trống: chuyển động nhẹ, máy quay cố định như notebook."
             value={motion}
-            onChange={(e) => setMotion(e.target.value)}
+            onChange={setMotion}
           />
         </label>
-        <label>
-          Profile
-          <select
-            value={profile}
-            onChange={(e) =>
-              setProfile(e.target.value as keyof typeof profiles)
-            }
-          >
-            {Object.entries(profiles).map(([k, v]) => (
-              <option key={k} value={k}>
-                {v}
-              </option>
-            ))}
-          </select>
-        </label>
+        <Pick className="" label="Profile" value={profile} options={Object.entries(profiles)}
+          onChange={(v) => setProfile(v as keyof typeof profiles)} />
         <button
           className="lv-go primary"
           disabled={busy || !lookDone || !approved}
@@ -411,7 +209,7 @@ export function LookVideo({
         {clip?.status === "done" && (
           <>
             <video
-              src={`/api/jobs/${clip.id}/video`}
+              src={jobFile(clip.id, "video")}
               controls
               loop
               playsInline
@@ -421,7 +219,7 @@ export function LookVideo({
                 ? "Wan2.2 I2V A14B"
                 : "Mô phỏng CPU · ảnh lặp lại, chưa có chuyển động"}
             </p>
-            <a className="lv-go" href={`/api/jobs/${clip.id}/video`} download>
+            <a className="lv-go" href={jobFile(clip.id, "video")} download>
               <Download size={16} />
               Tải MP4
             </a>
