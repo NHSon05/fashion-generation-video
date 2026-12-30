@@ -52,4 +52,4 @@ Nếu muốn thêm Spec Kit vào repo đã có code, mở Terminal tại repo đ
 - [Hướng dẫn cài chính thức](https://github.github.com/spec-kit/installation.html)
 - [Cách gọi skill từ Codex](https://github.github.com/spec-kit/integrations/cli.html)
 
-Các tệp do GitHub Spec Kit tạo từ bộ mẫu chính thức đi kèm nội dung giấy phép trong LICENSE-SPEC-KIT.txt.
+Các tệp do GitHub Spec Kit tạo từ bộ mẫu chính thức dùng giấy phép MIT, bản quyền GitHub, Inc.: <https://github.com/github/spec-kit/blob/main/LICENSE>.
