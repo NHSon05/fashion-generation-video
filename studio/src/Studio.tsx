@@ -391,6 +391,7 @@ if (!hadGraph && !standalone) initial.settings.prompt = "";
 // One picture of the photos → video flow and the video made from it.
 // An outfit change has no picture step: look is null and shot is the whole job.
 type Version = {
+  key: string;
   look: Job | null;
   shot: Job | null;
   prompt: string;
@@ -405,13 +406,144 @@ type Version = {
 function savedRuns(): Version[] {
   try {
     // A look without an id was still uploading; its files are gone.
-    return JSON.parse(storage.get("fashion.runs") || "[]").filter(
-      (v: Version) => (v.look ?? v.shot)?.id,
-    );
+    return (JSON.parse(storage.get("fashion.runs") || "[]") as Version[])
+      .filter((v) => (v.look ?? v.shot)?.id)
+      .map((v) => ({ ...v, key: v.key || v.req }));
   } catch {
     return [];
   }
 }
+function WorkflowRun({
+  version, latest, update, message,
+}: {
+  version: Version;
+  latest: boolean; // the one on screen; an older one speaks up only when its video could not be sent
+  update: (v: Partial<Version>) => void;
+  message: (text: string) => void;
+}) {
+  const { look, shot, want, req } = version;
+  const tell = latest ? message : () => {};
+  usePoll(look, (look) => update({ look }), tell);
+  usePoll(shot, (shot) => update({ shot }), tell);
+  const posting = useRef("");
+  useEffect(() => {
+    if (!want || look?.status !== "done" || shot?.id || shot?.status === "failed" || posting.current === req)
+      return;
+    posting.current = req;
+    const body = new FormData();
+    body.set("settings", want);
+    update({ shot: { id: "", status: "sending" } });
+    post(`/api/looks/${look.id}/clips`, body, req)
+      .then(
+        (id) => ({ id, status: "queued" }),
+        (e) => {
+          message(`Chưa gửi được bước tạo video của “${version.prompt.slice(0, 40)}”: ${e.message} ${latest ? "Bấm" : "Mở bản đó bằng Quay lại bản trước rồi bấm"} Duyệt & tạo video để gửi lại.`);
+          return { id: "", status: "failed", error: e.message };
+        },
+      )
+      .then((shot) => {
+        posting.current = "";
+        update({ shot });
+      });
+  }, [look?.id, look?.status, shot?.id, shot?.status, want, req]);
+  return null;
+}
+
+type QueueJob = Job & { kind: string; created: number };
+const queueNames: Record<string, string> = {
+  workflow: "Workflow",
+  look: "Ảnh thử đồ",
+  clip: "Tạo video",
+  swap: "Thay đồ",
+};
+
+function JobQueue({ review, close }: { review: (job: Job) => void; close: () => void }) {
+  const [queue, setQueue] = useState<{ jobs: QueueJob[]; paused: string | null }>();
+  const [offline, setOffline] = useState(false);
+  const [resuming, setResuming] = useState(false);
+  async function resume() {
+    if (!window.confirm("Chỉ tiếp tục khi lượt GPU cũ đã dừng: lệnh nvidia-smi không còn tiến trình model nào, hoặc hàng đợi ComfyUI đã trống. Tiếp tục?"))
+      return;
+    setResuming(true);
+    try {
+      const r = await fetch("/api/queue/resume", { method: "POST", headers: { "X-Studio": "1" }, body: "{}" });
+      if (!r.ok) throw Error();
+      setQueue(await r.json());
+    } catch {
+      setOffline(true);
+    } finally {
+      setResuming(false);
+    }
+  }
+  useEffect(() => {
+    const ctrl = new AbortController();
+    let timer = 0;
+    async function refresh() {
+      try {
+        const response = await fetch("/api/jobs", { signal: ctrl.signal });
+        if (!response.ok) throw Error();
+        const data = await response.json();
+        if (!ctrl.signal.aborted) {
+          setQueue(data);
+          setOffline(false);
+        }
+      } catch {
+        if (!ctrl.signal.aborted) setOffline(true);
+      }
+      if (!ctrl.signal.aborted) timer = window.setTimeout(refresh, 1500);
+    }
+    refresh();
+    return () => {
+      ctrl.abort();
+      clearTimeout(timer);
+    };
+  }, []);
+  return (
+    <aside className="job-queue" aria-label="Danh sách tác vụ">
+      <h2>
+        Tác vụ
+        <button aria-label="Đóng danh sách tác vụ" onClick={close}>
+          <X size={16} />
+        </button>
+      </h2>
+      {offline && <p role="status">Mất kết nối với Studio API.</p>}
+      {queue?.paused != null && (
+        <div className="paused">
+          <p role="status">Hàng đợi tạm dừng. {queue.paused}</p>
+          <button disabled={resuming} onClick={resume}>Tiếp tục</button>
+        </div>
+      )}
+      {queue?.jobs.length === 0 && <p>Chưa có tác vụ.</p>}
+      <ul>
+        {queue?.jobs.map((job) => (
+          <li key={job.id}>
+            <div>
+              <strong>{queueNames[job.kind]}</strong>{" "}
+              <time dateTime={new Date(job.created * 1000).toISOString()}>
+                {new Date(job.created * 1000).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" })}
+              </time>{" "}
+              <small>{job.id.slice(0, 8)}</small>
+              <div>
+                {words[job.status]}
+                {job.status === "done" && !job.ai ? " · mô phỏng CPU, không phải AI" : ""}
+                {job.progress != null && !ended(job) ? ` · ${Math.round(job.progress)}%` : ""}
+                {job.error ? ` · ${job.error}` : ""}
+              </div>
+            </div>
+            {job.status === "done" && (
+              job.kind === "look" ? (
+                <button onClick={() => review(job)}>Mở ảnh</button>
+              ) : (
+                <a href={`/api/jobs/${job.id}/video`} download>Tải video</a>
+              )
+            )}
+          </li>
+        ))}
+      </ul>
+    </aside>
+  );
+}
+
 type Tools = {
   cfg: Conf;
   patch: (s: Partial<Conf>) => void;
@@ -1103,6 +1235,8 @@ export default function Studio() {
     [edges, setEdges, onEdgesChange] = useEdgesState(initial.edges);
   const [cfg, setCfg] = useState<Conf>(initial.settings),
     [tab, setTab] = useState("flow"),
+    [review, setReview] = useState<Job>(),
+    [queueOpen, setQueueOpen] = useState(!standalone && storage.get("fashion.queue") === "1"),
     [epoch, reset] = useState(0);
   const [out, setOutState] = useState<Out>(initial.out || outInit);
   const setOut = (o: Partial<Out>) => setOutState((old) => ({ ...old, ...o }));
@@ -1462,10 +1596,14 @@ export default function Studio() {
   useEffect(() => {
     if (!standalone) storage.set("fashion.runs", JSON.stringify(runs));
   }, [runs]);
-  const setLast = (v: Partial<Version>) =>
-    setRuns((r) => [...r.slice(0, -1), { ...r.at(-1)!, ...v }]);
-  usePoll(look, (look) => setLast({ look }), message);
-  usePoll(shot, (shot) => setLast({ shot }), message);
+  const showQueue = (on: boolean) => {
+    setQueueOpen(on);
+    storage.set("fashion.queue", on ? "1" : "");
+    setTimeout(fit, 80); // once the canvas has its new width
+  };
+  const updateRun = (key: string, update: Partial<Version>) =>
+    setRuns((r) => r.map((v) => v.key === key ? { ...v, ...update } : v));
+  const setLast = (update: Partial<Version>) => updateRun(version!.key, update);
   const wanBusy = !ended(look) || !ended(shot);
   // Tabs with work in the background: "run" while it runs, "done" until the tab is opened.
   const [marks, setMarks] = useState<Record<string, "run" | "done" | "">>({});
@@ -1538,28 +1676,14 @@ export default function Studio() {
     : look
       ? clipOf(version.seed, version.text)
       : JSON.stringify({ seconds: out.length });
-  const posting = useRef("");
-  // Runs the wanted clip once its look is done, also after a reload.
-  useEffect(() => {
-    if (!version?.want || look?.status !== "done" || shot?.id || (shot && ended(shot)))
-      return;
-    if (posting.current === version.req) return;
-    posting.current = version.req;
-    const body = new FormData();
-    body.set("settings", version.want);
-    setLast({ shot: { id: "", status: "sending" } });
-    post(`/api/looks/${look.id}/clips`, body, version.req)
-      .then(
-        (id): Job => ({ id, status: "queued" }),
-        (e): Job => ({ id: "", status: "failed", error: e.message }),
-      )
-      .then((shot) => {
-        posting.current = "";
-        setLast({ shot });
-      });
-  }, [look?.id, look?.status, shot?.status, version?.req]);
   const makeShot = () => {
-    // No job id came back: the API may still have the clip, so ask with the same request id.
+    if (!ended(shot)) {
+      if (version!.want === want) return message("Video này đã được gửi.");
+      setRuns((r) => [...r, { ...version!, key: crypto.randomUUID(),
+        want, req: crypto.randomUUID(), shot: null }]);
+      return;
+    }
+    // A lost response may have left a clip on the API, so retry with the same id.
     const unsure = shot?.id === "" && version!.want === want;
     setLast({
       want,
@@ -1573,19 +1697,17 @@ export default function Studio() {
     body: FormData,
     v: Pick<Version, "prompt" | "seed" | "files" | "text" | "note" | "want">,
   ) {
-    const before = runs;
+    const key = crypto.randomUUID();
     const first = (job: Job) =>
       url === "/api/swaps" ? { look: null, shot: job } : { look: job, shot: null };
-    setRuns(
-      [
-        ...runs,
-        { ...v, req: crypto.randomUUID(), ...first({ id: "", status: "sending" }) },
-      ].slice(-20),
-    );
+    setRuns((r) => [
+      ...r.filter((v, index) => index >= r.length - 19 || !ended(v.look) || !ended(v.shot)),
+      { ...v, key, req: crypto.randomUUID(), ...first({ id: "", status: "sending" }) },
+    ]);
     try {
-      setLast(first({ id: await post(url, body), status: "queued" }));
+      updateRun(key, first({ id: await post(url, body, key), status: "queued" }));
     } catch (e) {
-      setRuns(before);
+      setRuns((r) => r.filter((v) => v.key !== key));
       message((e as Error).message);
     }
   }
@@ -1632,8 +1754,10 @@ export default function Studio() {
     for (const n of mentioned(prompt))
       if (+n < 1 || +n > sent.length)
         return message(`Prompt nhắc ảnh ${n} nhưng mới có ${sent.length} ảnh.`);
-    // Nothing changed since the finished video: the same seed would only repeat it.
-    const same = wear ? shot?.status === "done" && version!.want === want : look?.status === "done";
+    // Nothing changed since the last run, finished or still waiting: the same seed would only repeat it.
+    const first = wear ? shot : look;
+    const same = !!first && first.status !== "failed" &&
+      ((!wear && first.status === "done") || version!.want === want);
     const seed = fresh && same ? (cfg.seed + 1) % 2147483648 : cfg.seed;
     patch({ seed });
     const body = new FormData();
@@ -1701,21 +1825,22 @@ export default function Studio() {
   const step = !ended(shot) ? shot : !ended(look) ? look : null,
     failed = [shot, look].find((j) => j?.status === "failed");
   const stage = !look ? "Thay đồ" : step === look && !version?.want ? "Sửa ảnh" : step === look ? "1/2 Ghép ảnh" : "2/2 Tạo video";
+  const sending = look?.status === "sending" || shot?.status === "sending";
   const runLabel = wan
-    ? step
+    ? sending
       ? stage
       : fresh && shot?.status === "done" && version!.want === want
         ? "Tạo bản khác"
         : wear
           ? "Thay đồ"
           : "Tạo video"
-    : busy
-      ? states[job!.status]
+    : job?.status === "sending"
+      ? states.sending
       : isAI
         ? "Chạy GPU"
         : "Kiểm tra";
   const locked =
-    (wan ? wanBusy || info?.engine === "comfy" : busy) ||
+    (wan ? sending || info?.engine === "comfy" : job?.status === "sending") ||
     (!standalone && !info?.ffmpeg);
   if (wan)
     Object.assign(tools, {
@@ -1928,7 +2053,7 @@ export default function Studio() {
     </>
   );
   return (
-    <div className={"shell " + tab}>
+    <div className={"shell " + tab + (queueOpen ? " beside" : "")}>
       <header className="appbar">
         <div className="brand">
           <div className="mark">
@@ -1981,6 +2106,12 @@ export default function Studio() {
                     ? "CPU · Kiểm tra"
                     : "API chưa kết nối"}
           </span>
+          {!standalone && (
+            <button className="queueToggle" title="Tác vụ" aria-expanded={queueOpen} onClick={() => showQueue(!queueOpen)}>
+              <History size={16} />
+              <span>Tác vụ</span>
+            </button>
+          )}
           {tab === "flow" && (
             <button
               className="run"
@@ -1994,9 +2125,16 @@ export default function Studio() {
           )}
         </div>
       </header>
-      {/* Hidden, not removed: uploads, picked files and progress go on in the background. */}
+      {runs.map((v) => (
+        <WorkflowRun key={v.key} version={v} latest={v.key === version?.key}
+          update={(update) => updateRun(v.key, update)} message={message} />
+      ))}
+      {queueOpen && (
+        <JobQueue close={() => showQueue(false)} review={(job) => { setReview({ ...job }); setTab("look"); }} />
+      )}
+      {/* Keep uploads, picked files and progress mounted when switching tabs. */}
       <div hidden={tab !== "look"}>
-        <LookVideo engine={info?.engine} onBusy={(live) => mark("look", live)} />
+        <LookVideo engine={info?.engine} review={review} onBusy={(live) => mark("look", live)} />
       </div>
       {tab === "plan" ? (
         <iframe title="Kế hoạch dự án" className="planFrame" src="/plan.html" />
@@ -2007,7 +2145,6 @@ export default function Studio() {
               [
                 ["nodes", "Node", Boxes],
                 ["presets", "Mẫu", LayoutTemplate],
-                ["jobs", "Tác vụ", History],
                 ["help", "Trợ giúp", CircleHelp],
               ] as const
             ).map(([id, label, I]) => (
@@ -2196,7 +2333,6 @@ export default function Studio() {
                         {
                           nodes: "Thư viện node",
                           presets: "Workflow mẫu",
-                          jobs: "Tác vụ gần nhất",
                           help: "Thao tác nhanh",
                         } as Record<string, string>
                       )[panel]
@@ -2290,34 +2426,6 @@ export default function Studio() {
                       <p>Thay bố cục và thông số. Có thể hoàn tác.</p>
                     </>
                   )}
-                  {panel === "jobs" && (
-                    <>
-                      {job ? (
-                        <div className="receipt">
-                          <b>
-                            {states[job.status]} · {job.id.slice(0, 8)}
-                          </b>
-                          <p>
-                            {job.error ||
-                              (result
-                                ? job.ai
-                                  ? "Đã thay đồ bằng AI"
-                                  : "Clip kiểm tra, chưa thay đồ"
-                                : "Theo dõi tiến trình máy chủ.")}
-                          </p>
-                          <button onClick={() => download(job, "job.json")}>
-                            Nhật ký JSON
-                          </button>
-                        </div>
-                      ) : (
-                        <p>
-                          {standalone
-                            ? "HTML chỉ thử giao diện. Chạy notebook T4 riêng để tạo MP4."
-                            : "Chưa có tác vụ trong phiên này."}
-                        </p>
-                      )}
-                    </>
-                  )}
                   {panel === "help" && (
                     <>
                       <p>
@@ -2341,16 +2449,6 @@ export default function Studio() {
                     </>
                   )}
                 </div>
-              )}
-              {msg && (
-                <button
-                  role="status"
-                  className="toast"
-                  onClick={() => message("")}
-                >
-                  {msg}
-                  <X size={15} />
-                </button>
               )}
             </div>
             <div className="foot">
@@ -2379,6 +2477,12 @@ export default function Studio() {
             </div>
           </div>
         </div>
+      )}
+      {msg && (
+        <button role="status" className="toast" onClick={() => message("")}>
+          {msg}
+          <X size={15} />
+        </button>
       )}
     </div>
   );

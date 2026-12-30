@@ -1,0 +1,8 @@
+# Dữ liệu và phục hồi tác vụ
+
+- **Record** dùng lại ID, engine, thời điểm tạo, trạng thái, cấu hình thực thi, đầu vào, tiến độ, mã prompt và lỗi hiện có. Tác vụ mới thêm thứ tự nhận ổn định do API cấp dưới khóa nhận tác vụ. Record cũ vẫn đọc được và các kết quả cũ vẫn mở theo ID.
+- **Đầu vào** gồm tệp đã lưu của tác vụ và ID ảnh gốc nếu là chỉnh ảnh hoặc tạo video. Giữ ảnh nguồn khả dụng đến khi lượt phụ thuộc đã sử dụng, hoặc sao chép đầu vào cần thiết khi nhận. Xác nhận đã nhận sau khi đầu vào và record có thể khôi phục.
+- **Mã yêu cầu** dùng dấu vân tay và ánh xạ ID hiện có. Cùng payload nhận lại ID cũ ngay cả khi hàng đợi đầy. Cùng mã với payload khác vẫn báo xung đột. Kiểm tra điểm gián đoạn giữa lúc lưu record và ánh xạ mã để yêu cầu gửi lại không tạo hai lượt hoặc trả một ID thiếu dữ liệu.
+- **Trạng thái** dùng `queued → preparing → validated`, sau đó tiếp tục theo engine tới `done` hoặc `failed`. Chỉ record đã nhận đầy đủ và còn `queued` được tự nạp lại theo thứ tự sau restart. Lượt đã bắt đầu theo chính sách phục hồi của engine. Tác vụ lỗi vẫn có thể tra cứu.
+- **Đối soát** nếu ComfyUI có thể đã nhận prompt, dùng lại cơ chế tra prompt hiện có. Với Fashion, xác minh tiến trình model cũ đã kết thúc. Nếu chưa xác minh được, giữ chờ và hiển thị lý do cho đến khi người vận hành đối soát và khởi động lại an toàn. Tạm dừng phải còn hiệu lực qua các lần restart nếu chưa đối soát.
+- **Vòng đời đĩa** hàng đợi có thể phục hồi khi `STUDIO_DATA` vẫn tồn tại. Xóa runtime Colab sẽ mất dữ liệu lưu trên ổ cục bộ của runtime. Kiểm thử giới hạn upload hiện có cùng sức chứa tác vụ vì cả hai ảnh hưởng đến dung lượng đĩa.

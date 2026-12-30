@@ -63,7 +63,7 @@ class FashionNotebookTest(unittest.TestCase):
             self.assertEqual(c.get("outputs", []), [])
 
     def test_cap_first_and_private_proxy_only(self):
-        self.assertRegex(self.code[0], r"CAP_MINUTES = 90\b")
+        self.assertRegex(self.code[0], r"(?m)^CAP_MINUTES = [1-9]\d*\b")  # any limit the user picks, never none
         self.assertIn("threading.Thread", self.code[0])
         self.assertIn("runtime.unassign()", self.code[0])
         self.assertIn("proxyPort(8000)", self.all)

@@ -3,6 +3,7 @@ import base64
 import csv
 import io
 import json
+import re
 import socket
 import sys
 import time
@@ -369,13 +370,13 @@ class StudioUI(unittest.TestCase):
             route.fulfill(json={"id": "l", "status": state["look"], "ai": True})
 
         clips = self.fake_photos(look)
-        run = page.get_by_title("Ctrl / Cmd + Enter")
-        expect(run).to_have_text("1/2 Ghép ảnh")
+        result = page.locator(".n-tryon")
+        expect(result).to_contain_text("1/2 Ghép ảnh")
         state["look"] = "down"
         expect(page.locator(".toast")).to_contain_text("Mất kết nối", timeout=5000)
         page.reload()  # the tab is reopened while Qwen still runs
         state["look"] = "done"
-        expect(run).to_have_text("2/2 Tạo video", timeout=8000)
+        expect(result).to_contain_text("2/2 Tạo video", timeout=8000)
         page.wait_for_timeout(300)
         page.reload()  # and again before the clip request got its answer
         expect(page.locator(".n-tryon .output video")).to_be_visible(timeout=8000)
@@ -534,6 +535,7 @@ class StudioUI(unittest.TestCase):
         expect(source).to_have_count(0)
         self.mode("Thay đồ")
         expect(source).to_be_visible()
+        expect(card).to_contain_text("WearAct chỉ dùng phi thương mại")
         expect(self.config("Model")).to_have_value("swap")  # WearAct by default
         page.keyboard.press("Escape")
         expect(page.locator(".more")).to_have_count(0)
@@ -705,14 +707,151 @@ class StudioUI(unittest.TestCase):
         locked.click(force=True)
         self.assertEqual(len(posts), 1)
 
+    def queue_api(self, jobs):
+        """Every accepted job waits until the test changes its status in jobs."""
+        def job(route):
+            key = route.request.url.split("/api/jobs/")[1][:32]
+            route.fulfill(json={"id": key, "status": jobs[key], "ai": True})
+
+        self.p.route("**/api/jobs/*", job)
+
+        def accept(route):
+            sent = re.search(rb'"seed": ?(\d+)', route.request.post_data_buffer)
+            key = str(len(jobs) + 1) * 32
+            jobs[key] = "queued"
+            seeds.append(int(sent[1]))
+            route.fulfill(status=202, json={"id": key})
+
+        seeds = []
+        return accept, seeds
+
+    def test_second_click_while_waiting_is_a_new_variation(self):
+        page = self.p
+        accept, seeds = self.queue_api({})
+        page.route("**/api/swaps", accept)
+        page.route("**/api/looks", accept)
+        run = self.open_photos()
+        self.photo("Ảnh 1", "shirt.png")
+        self.mode("Thay đồ")
+        page.locator('input[aria-label="Video người mẫu"]').set_input_files(
+            {"name": "walk.mp4", "mimeType": "video/mp4", "buffer": b"x"})
+
+        def click(button):
+            with page.expect_response(lambda r: r.request.method == "POST"):
+                button.click()
+            expect(button).to_be_enabled()
+
+        for _ in range(3):
+            click(run)
+        self.assertEqual(seeds, [42, 43, 44])
+        self.mode("Tạo video")
+        page.get_by_label("Prompt", exact=True).fill("Đi dạo")
+        for _ in range(2):
+            click(run)
+        self.assertEqual(seeds[3:], [44, 45])
+        page.get_by_role("navigation").get_by_text("Ảnh → Video", exact=True).click()
+        for label in ("Ảnh người mẫu", "Ảnh trang phục"):
+            page.locator(f'.lv input[aria-label="{label}"]').set_input_files(
+                {"name": "a.png", "mimeType": "image/png", "buffer": self.png()})
+        for _ in range(2):
+            click(page.get_by_role("button", name="Tạo ảnh thử đồ"))
+        self.assertEqual(seeds[5:], [42, 43])
+
+    def test_older_version_says_when_its_video_was_refused(self):
+        page, jobs = self.p, {}
+        accept, _ = self.queue_api(jobs)
+        page.route("**/api/looks", accept)
+        page.route("**/clips", lambda r: r.fulfill(status=409, json={"detail": "Hàng đợi đã đầy."}))
+        run = self.open_photos()
+        self.photo("Ảnh 1", "an.png")
+        prompt = page.get_by_label("Prompt", exact=True)
+        for text in ("Đi dạo", "Ngồi ghế"):
+            prompt.fill(text)
+            run.click()
+            expect(page.locator(".n-tryon")).to_contain_text("Đang đợi")
+            expect(run).to_be_enabled()
+        page.get_by_role("navigation").get_by_text("Ảnh → Video", exact=True).click()
+        jobs["1" * 32] = "done"
+        toast = page.locator(".toast")
+        expect(toast).to_contain_text("“Đi dạo”: Hàng đợi đã đầy.", timeout=8000)  # seen from any tab
+        expect(toast).to_contain_text("Quay lại bản trước")
+        jobs["2" * 32] = "done"
+        expect(toast).to_contain_text("“Ngồi ghế”", timeout=8000)
+        expect(toast).not_to_contain_text("Quay lại bản trước")  # it is the one on screen
+
+    def test_paused_queue_continues_from_the_panel(self):
+        page, state = self.p, {"jobs": [], "paused": "API dừng giữa lượt GPU."}
+        page.route("**/api/jobs", lambda r: r.fulfill(json=state))
+
+        def resume(route):
+            self.assertEqual(route.request.headers["x-studio"], "1")
+            state["paused"] = None
+            route.fulfill(json=state)
+
+        page.route("**/api/queue/resume", resume)
+        page.goto(self.url)
+        page.get_by_role("button", name="Tác vụ", exact=True).click()
+        panel, button = page.locator(".job-queue"), page.get_by_role("button", name="Tiếp tục")
+        expect(panel).to_contain_text("Hàng đợi tạm dừng. API dừng giữa lượt GPU.")
+        page.once("dialog", lambda d: d.dismiss())
+        button.click()
+        expect(button).to_be_visible()
+        page.once("dialog", lambda d: d.accept())
+        button.click()
+        expect(panel).not_to_contain_text("tạm dừng")
+        expect(button).to_have_count(0)
+
+    def test_submit_two_jobs_and_reload_queue(self):
+        page = self.p
+        run = self.ready()
+        records = []
+
+        def jobs(route):
+            if route.request.method == "GET":
+                return route.fulfill(json={"jobs": records, "paused": None})
+            key = ["a" * 32, "b" * 32][len(records)]
+            records.append(dict(id=key, kind="workflow", status="rendering" if not records else "queued",
+                                created=time.time()))
+            route.fulfill(status=202, json={"id": key})
+
+        page.route("**/api/jobs", jobs)
+        page.route("**/api/jobs/*", lambda r: r.fulfill(json=next(
+            j for j in records if r.request.url.endswith(j["id"]))))
+        for _ in range(2):
+            with page.expect_response(lambda r: r.url.endswith("/api/jobs") and r.request.method == "POST"):
+                run.click()
+        self.assertEqual(len(records), 2)
+        page.set_viewport_size({"width": 1440, "height": 900})
+        toggle = page.get_by_role("button", name="Tác vụ", exact=True)
+        toggle.click()
+        expect(page.locator(".composer")).to_be_in_viewport(ratio=1)  # the view makes room for the list
+        page.reload()  # an open list stays open
+        rows = page.locator(".job-queue li")
+        expect(rows).to_have_count(2)
+        side, canvas = page.locator(".job-queue").bounding_box(), page.locator(".canvas").bounding_box()
+        self.assertLessEqual(canvas["x"] + canvas["width"], side["x"] + 1)  # beside the canvas, not over it
+        expect(rows.nth(0)).to_contain_text("Đang chạy")
+        expect(rows.nth(1)).to_contain_text("Đang đợi")
+        for record in records:
+            record.update(status="done", ai=record is records[1])
+        for index, record in enumerate(records):
+            expect(rows.nth(index).get_by_role("link", name="Tải video")).to_have_attribute(
+                "href", f"/api/jobs/{record['id']}/video")
+        expect(rows.nth(0)).to_contain_text("mô phỏng CPU")
+        expect(rows.nth(1)).not_to_contain_text("mô phỏng CPU")
+        expect(rows.nth(0).locator("time")).to_contain_text("/")  # the date too
+        page.get_by_role("button", name="Đóng danh sách tác vụ").click()
+        expect(rows).to_have_count(0)
+        expect(toggle).to_have_attribute("aria-expanded", "false")
+
     def test_states_busy_409_by_keyboard(self):
         page = self.p
         run = self.ready()
         page.route("**/api/jobs", lambda r: r.fulfill(
-            status=409, json={"detail": "Máy đang chạy một tác vụ khác."}))
+            status=409, json={"detail": "Hàng đợi đã đầy (tối đa 4 tác vụ)."}))
         run.focus()
         page.keyboard.press("Enter")
-        expect(page.get_by_role("status")).to_contain_text("Máy đang chạy một tác vụ khác.")
+        expect(page.get_by_role("status")).to_contain_text("Hàng đợi đã đầy (tối đa 4 tác vụ).")
         expect(run).to_be_enabled()
         expect(page.locator(".n-tryon")).not_to_contain_text("Tải MP4 AI")
 

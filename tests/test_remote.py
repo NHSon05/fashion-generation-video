@@ -51,10 +51,11 @@ class RemoteTest(unittest.TestCase):
     def test_running_job_blocks_new_code_and_shutdown(self):
         marker = self.app / "gpu/old"
         marker.touch()
-        for command in ("up", "down"):
-            code, out = self.run_mac(command, "rendering")
-            self.assertNotEqual(code, 0)
-            self.assertIn("Còn tác vụ đang chạy", out)
+        for status in ("rendering", "queued"):
+            for command in ("up", "down"):
+                code, out = self.run_mac(command, status)
+                self.assertNotEqual(code, 0)
+                self.assertIn("Còn tác vụ đang chạy", out)
         self.assertTrue(marker.exists())
         self.assertIsNone(self.api.poll())
 

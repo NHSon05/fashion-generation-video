@@ -21,9 +21,7 @@ from gpu import app as service, fashion, media, state
 
 
 def settle():
-    # The record turns final just before the worker's finally frees the slot.
-    assert service.slot.acquire(timeout=5), "slot never freed"
-    service.slot.release()
+    service.pool.submit(lambda: None).result(timeout=5)
 
 
 def image(folder, name, color, size="300x450"):
@@ -180,7 +178,6 @@ class FashionApiTest(unittest.TestCase):
                                       headers={"X-Request-Id": rid})
             other = self.client.post("/api/looks", data={"settings": json.dumps({"seed": 1})},
                                      files=self.files(), headers={"X-Request-Id": rid})
-        service.slot.release()
         self.assertEqual(first.json()["id"], second.json()["id"])
         self.assertEqual(other.status_code, 409)
         self.assertEqual(enqueue.call_count, 1)
