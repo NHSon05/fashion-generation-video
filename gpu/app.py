@@ -26,8 +26,10 @@ from .graph import Graph
 
 @asynccontextmanager
 async def lifespan(_):
+    stopping.clear()
     recover()
     yield
+    stopping.set()  # Python waits for the pool on exit: finish the running job only, the rest stay on disk
 
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
@@ -43,7 +45,9 @@ ROOT = Path(os.getenv("STUDIO_DATA", ".local/jobs")).resolve()
 ROOT.mkdir(parents=True, exist_ok=True)
 ENGINE = "comfy" if os.getenv("COMFY_ROOT") else "fashion" if os.getenv("FASHION_ROOT") else "check"
 pool = ThreadPoolExecutor(max_workers=1)
-slot = threading.BoundedSemaphore(1)
+MAX_PENDING = 4
+PAUSED = "queue-paused.txt"
+stopping = threading.Event()
 # shortcut: in-memory lock guards request claims for one API process only; use a DB row lock for several.
 claims = threading.Lock()
 
@@ -100,11 +104,11 @@ def run(key, g, job, resume=False):
         if resume:
             size = tuple(job["size"])
         else:
+            report("preparing")
             t.mkdir(exist_ok=True)
             for name in ["src", "ref", "matte", "bg"]:
                 if (d / name).exists():
                     (d / name).rename(t / name)
-            report("preparing")
             size = media.prepare(t, g)
             report("validated", size=size)
         if resume:
@@ -147,34 +151,66 @@ def run(key, g, job, resume=False):
     except Exception as e:
         traceback.print_exc()
         kind, message = state.classify(e, resume)
+        if ENGINE == "comfy" and kind == "reconcile":
+            (ROOT / PAUSED).write_text(message)
         report("failed", error=message, kind=kind)
     finally:
         shutil.rmtree(t, ignore_errors=True)
-        slot.release()
+
+
+def records():
+    jobs = []
+    for path in ROOT.glob("*/record.json"):
+        try:
+            jobs.append(json.loads(path.read_text()))
+        except FileNotFoundError:
+            continue
+    return jobs
+
+
+def pause_reason():
+    file = ROOT / PAUSED
+    return file.read_text() if ENGINE != "check" and file.exists() else None
+
+
+def dispatch(job, resume=False):
+    if stopping.is_set() or pause_reason() is not None:
+        return
+    if "graph" in job:
+        run(job["id"], Graph.model_validate(job["graph"]), job, resume)
+    else:
+        produce(job["id"], job)
 
 
 def recover():
     """Settle jobs a killed API left unfinished. Never resend a prompt."""
-    for rec in sorted(ROOT.glob("*/record.json")):
-        job = json.loads(rec.read_text())
+    # Staged uploads never had a published record or an accepted response.
+    shutil.rmtree(ROOT / ".uploads", ignore_errors=True)
+    jobs = records()
+    resume, pending = [], []
+    for job in jobs:
         verdict = state.on_restart(job["status"])
         if verdict is None:
             continue
-        if job.get("kind") in ("look", "clip", "swap"):
-            state.advance(job, "failed", kind="restart",
-                          error="API khởi động lại khi đang chạy model. Bấm chạy lại"
-                          + ("." if job["kind"] == "swap" else ": Wan tiếp tục từ bước đã lưu."))
-            save(rec.parent, job)
+        if job["status"] == "queued" and "order" in job and job["engine"] == ENGINE:
+            pending.append(job)
             continue
-        if verdict == "resume" and ENGINE == "comfy" and slot.acquire(False):
-            pool.submit(run, job["id"], Graph.model_validate(job["graph"]), job, True)
+        if verdict == "resume" and job["engine"] == ENGINE == "comfy":
+            resume.append(job)
             continue
-        if verdict == "resume":
-            fields = dict(kind="reconcile", error="Cần đối soát: tác vụ có thể đã gửi tới ComfyUI. Kiểm tra hàng đợi rồi mới chạy lại.")
-        else:
-            fields = dict(kind="restart", error="API khởi động lại trước khi gửi tới engine. Bấm chạy lại.")
-        state.advance(job, "failed", **fields)
-        save(rec.parent, job)
+        if verdict == "resume" and job["engine"] == "fashion":
+            (ROOT / PAUSED).write_text("API dừng giữa lượt GPU. Kiểm tra tiến trình model cũ trước khi tiếp tục.")
+        if verdict == "resume" and job["engine"] == "comfy":
+            (ROOT / PAUSED).write_text("Kiểm tra hàng đợi ComfyUI trước khi tiếp tục.")
+        message = "API khởi động lại. Kiểm tra engine rồi bấm chạy lại."
+        if job.get("kind") == "clip":
+            message += " Wan tiếp tục từ bước đã lưu."
+        state.advance(job, "failed", kind="restart", error=message)
+        save(ROOT / job["id"], job)
+    for job in sorted(resume, key=lambda job: job["created"]):
+        pool.submit(dispatch, job, True)
+    for job in sorted(pending, key=lambda job: job["order"]):
+        pool.submit(dispatch, job)
 
 
 @app.get("/api/info")
@@ -220,43 +256,54 @@ def start(g, video, product, matte, background, claim):
         ]
         if kind in g.nodes
     ]
-    return enqueue(claim, g.model_dump_json(), uploads, dict(graph=g.model_dump(mode="json")),
-                   lambda key, job: run(key, g, job))
+    return enqueue(claim, g.model_dump_json(), uploads, dict(graph=g.model_dump(mode="json")))
 
 
-def enqueue(claim, text, uploads, fields, work):
-    """Take the one GPU slot, store uploads and the record, then queue work(key, job)."""
+def enqueue(claim, text, uploads, fields):
+    """Publish a complete record before scheduling it on the single worker."""
     # A retry with the same request id returns the job it already created.
     fp = claim and fingerprint(text, [f for *_, f, _ in uploads])
     if claim and claim.is_file():
         known = json.loads(claim.read_text())
-        if known["fingerprint"] != fp:
-            raise HTTPException(409, "Mã yêu cầu đã dùng cho nội dung khác. Bấm chạy lại.")
-        return {"id": known["job"]}
-    if not slot.acquire(False):
-        raise HTTPException(409, "Máy đang xử lý một tác vụ. Hãy chờ hoàn tất.")
+        known_dir = ROOT / known["job"]
+        if (known_dir / "record.json").is_file():
+            if known["fingerprint"] != fp:
+                raise HTTPException(409, "Mã yêu cầu đã dùng cho nội dung khác. Bấm chạy lại.")
+            return {"id": known["job"]}
+        claim.unlink()
+    if (reason := pause_reason()) is not None:
+        raise HTTPException(409, "Hàng đợi đang tạm dừng, chưa nhận tác vụ mới. " + reason)
+    pending = [job for job in records() if job["status"] not in state.END]
+    if len(pending) >= MAX_PENDING:
+        raise HTTPException(409, "Hàng đợi đã đầy (tối đa 4 tác vụ). Hãy thử lại khi có chỗ.")
+    for kind, _, file, mb in uploads:
+        if file is None or not file.size or file.size > mb * 1024**2:
+            raise HTTPException(422, f"Thiếu {kind} hoặc vượt {mb} MiB.")
+    if uploads and shutil.disk_usage(ROOT).free < sum(file.size for _, _, file, _ in uploads) + 220 * 1024**2:
+        raise HTTPException(507, "Ổ đĩa không đủ chỗ để lưu tác vụ.")
+    order = max(time.time_ns(), max((job.get("order", 0) for job in pending), default=0) + 1)
     key = uuid.uuid4().hex
     d = ROOT / key
-    job = dict(id=key, status="queued", created=time.time(), engine=ENGINE, **fields)
+    staged = ROOT / ".uploads" / key
+    job = dict(id=key, status="queued", created=time.time(), order=order, engine=ENGINE, **fields)
     try:
-        d.mkdir()
-        for kind, name, file, mb in uploads:
-            if file is None or not file.size or file.size > mb * 1024**2:
-                raise HTTPException(422, f"Thiếu {kind} hoặc vượt {mb} MiB.")
-            with (d / name).open("wb") as dest:
+        staged.mkdir(parents=True)
+        for _, name, file, _ in uploads:
+            with (staged / name).open("wb") as dest:
                 shutil.copyfileobj(file.file, dest)
-        save(d, job)
         if claim:
             claim.parent.mkdir(exist_ok=True)
             temp = claim.with_suffix(".tmp")
             temp.write_text(json.dumps({"fingerprint": fp, "job": key}))
             temp.replace(claim)
-        pool.submit(work, key, job)
+        save(staged, job)
+        staged.rename(d)
+        pool.submit(dispatch, job)
     except Exception:
         if claim:
             claim.unlink(missing_ok=True)
+        shutil.rmtree(staged, ignore_errors=True)
         shutil.rmtree(d, ignore_errors=True)
-        slot.release()
         raise
     return {"id": key}
 
@@ -349,7 +396,6 @@ def produce(key, job):
         if (t / "worker.log").exists():  # keep model logs for debugging after the work folder goes
             (t / "worker.log").replace(d / "worker.log")
         shutil.rmtree(t, ignore_errors=True)
-        slot.release()
 
 
 def fashion_engine():
@@ -394,7 +440,7 @@ def new_look(
     names = [name for _, name, *_ in uploads]
     with claims:
         return enqueue(claim, cfg.model_dump_json() + json.dumps(names), uploads,
-                       dict(kind="look", look=cfg.model_dump(), images=names), produce)
+                       dict(kind="look", look=cfg.model_dump(), images=names))
 
 
 @app.post("/api/looks/{key}/edits", status_code=202)
@@ -409,7 +455,7 @@ def edit_look(
     cfg, claim = settings_of(fashion.Compose, settings, x_request_id)
     with claims:
         return enqueue(claim, "edit" + key + cfg.model_dump_json(), [],
-                       dict(kind="look", parent=key, look=cfg.model_dump(), images=["base"]), produce)
+                       dict(kind="look", parent=key, look=cfg.model_dump(), images=["base"]))
 
 
 @app.post("/api/looks/{key}/clips", status_code=202)
@@ -422,8 +468,7 @@ def new_clip(
     finished_look(key)
     cfg, claim = settings_of(fashion.Clip, settings, x_request_id)
     with claims:
-        return enqueue(claim, key + cfg.model_dump_json(), [], dict(kind="clip", parent=key, clip=cfg.model_dump()),
-                       produce)
+        return enqueue(claim, key + cfg.model_dump_json(), [], dict(kind="clip", parent=key, clip=cfg.model_dump()))
 
 
 @app.post("/api/swaps", status_code=202)
@@ -443,7 +488,7 @@ def new_swap(
     with claims:
         return enqueue(claim, "swap" + cfg.model_dump_json() + json.dumps(names),
                        [("video", "src", video, 100), *garments],
-                       dict(kind="swap", swap=cfg.model_dump(), images=names), produce)
+                       dict(kind="swap", swap=cfg.model_dump(), images=names))
 
 
 @app.post("/api/suggest")
@@ -479,6 +524,25 @@ def lookup(key):
     ):
         raise HTTPException(404, "Không tìm thấy tác vụ.")
     return json.loads((ROOT / key / "record.json").read_text())
+
+
+@app.get("/api/jobs")
+def list_jobs():
+    jobs = records()
+    pending = sorted(
+        (job for job in jobs if job["status"] not in state.END),
+        key=lambda job: (job["status"] == "queued", job.get("order", 0), job["created"]),
+    )
+    recent = sorted(
+        (job for job in jobs if job["status"] in state.END),
+        key=lambda job: (job.get("order", 0), job["created"]), reverse=True,
+    )[:20]
+    items = []
+    for job in pending + recent:
+        kind = next((name for name in ("look", "clip", "swap") if name in job), "workflow")
+        fields = ("id", "status", "created", "progress", "seconds", "error", "ai", "parent")
+        items.append({**{name: job[name] for name in fields if name in job}, "kind": kind})
+    return {"jobs": items, "paused": pause_reason()}
 
 
 @app.get("/api/jobs/{key}")

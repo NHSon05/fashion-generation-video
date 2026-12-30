@@ -52,6 +52,7 @@ Bố cục, prompt, cấu hình và mã tác vụ gần nhất có thể còn tr
 | --- | --- |
 | `GET /api/info` | Trả `engine` và tình trạng tìm thấy ffmpeg, ffprobe. Nhãn comfy chỉ cho biết cấu hình |
 | `POST /api/jobs` | Header `X-Studio: 1`, multipart gồm `graph` dạng chuỗi JSON, `video`, `product` nếu thay đồ, `matte` nếu dùng mask video, `background` nếu nối node Ảnh nền (ghép cạnh ảnh trang phục thành một ảnh tham chiếu vì VACE chỉ đọc một ảnh; chỉ có tác dụng trong vùng mask, prompt mô tả vai trò của ảnh). Header `X-Request-Id` (UUID, tùy chọn): gửi lại cùng mã và cùng nội dung trả lại job cũ, khác nội dung trả 409. 202 trả `id` |
+| `GET /api/jobs` | Liệt kê tác vụ đang chạy, hàng chờ theo thứ tự nhận và tối đa 20 lượt kết thúc gần đây. Trả thêm lý do tạm dừng nếu engine cần đối soát. |
 | `GET /api/jobs/{id}` | Giao diện đọc trạng thái khoảng 1,8 giây/lần. `progress` (0–99 hoặc null) là % của bước đang chạy trên engine `fashion`. 404 nếu không có bản ghi |
 | `GET /api/jobs/{id}/video` | 200 trả MP4 khi hoàn tất, 409 khi chưa có kết quả hoặc job là ảnh thử đồ |
 | `POST /api/looks` | Header `X-Studio: 1`, `X-Request-Id` như trên. Multipart theo một trong hai dạng: 1–6 `images` với `settings` (JSON: `prompt` bắt buộc, `seed`, `steps` 20/30/40), "ảnh N" trong prompt là ảnh thứ N gửi lên; hoặc `person` và `garment` với `settings` (JSON: `edit` thay chỉ dẫn thử đồ có sẵn, `seed`, `steps`). Ảnh PNG, JPG, WebP, cạnh ≥ 240 px, ≤ 24 MP, ≤ 20 MiB. 202 trả `id` của job `kind=look`. Máy ComfyUI trả 422 |
@@ -60,11 +61,11 @@ Bố cục, prompt, cấu hình và mã tác vụ gần nhất có thể còn tr
 | `GET /api/jobs/{id}/image` | PNG ảnh thử đồ khi job `look` hoàn tất, 409 nếu chưa có |
 | `POST /api/looks/{id}/clips` | `settings` (JSON: `motion`, `profile` test/3s/3s_HQ, `seconds` 1–5 thay độ dài của profile, `fps` 16/24/32, `seed`; Wan luôn tạo 16 fps, mức cao hơn do FFmpeg nội suy) cho một job `look` đã xong. 202 trả job `kind=clip`, video tải ở `/video`. Trên CPU cả hai job là bản mô phỏng `ai=false` |
 
-API nhận tối đa 220 MiB cho cả yêu cầu, 100 MiB cho nguồn, 15 MiB cho sản phẩm và 100 MiB cho mask. Giao diện giới hạn mỗi ảnh ở 15 MiB. Lỗi 413 báo kích thước yêu cầu, 422 báo cấu hình hoặc tệp thiếu, 409 khi máy bận. Lỗi giải mã và lỗi inference có thể phát sinh sau 202, cần xem trạng thái cuối.
+API nhận tối đa 220 MiB cho cả yêu cầu, 100 MiB cho nguồn, 15 MiB cho sản phẩm và 100 MiB cho mask. Giao diện giới hạn mỗi ảnh ở 15 MiB. Lỗi 413 báo kích thước yêu cầu, 422 báo cấu hình hoặc tệp thiếu, 409 khi hàng đợi đầy, mã yêu cầu xung đột hoặc đầu ra chưa sẵn sàng. Lỗi giải mã và lỗi inference có thể phát sinh sau 202, cần xem trạng thái cuối.
 
 `queued → preparing → validated` là phần chung. Nhánh CPU đi thẳng đến `done`. Nhánh AI đi qua `submitting → rendering → done`. Lỗi trong quá trình xử lý dẫn đến `failed`. Chỉ xem là render AI thành công khi `status=done`, `ai=true` và MP4 tải được.
 
-API ghi `record.json` bằng cách thay tệp tạm trong `.local/jobs/{id}/`, có thể đổi thư mục gốc bằng `STUDIO_DATA`. Kết quả thành công lưu ở `result.mp4`. Chưa có tự dọn theo thời gian. Tệp trung gian nằm ở `work/` cho tới khi job kết thúc. Khi khởi động, API đối soát job dang dở và không bao giờ gửi lại prompt: job chưa tới ComfyUI chuyển `failed` để chạy lại; job đã gửi được tìm theo `prompt_id`, hoặc theo `client_id` trong hàng đợi và lịch sử, hoặc theo MP4 mang mã job trong `output/fashion`. Tìm thấy thì hoàn tất và trả MP4. Không chắc chắn thì `failed` với lỗi bắt đầu bằng "Cần đối soát". Mất kết nối khi đang chờ lịch sử không làm hỏng job, API tiếp tục hỏi tới hết 30 phút.
+API ghi `record.json` bằng cách thay tệp tạm trong `.local/jobs/{id}/`, có thể đổi thư mục gốc bằng `STUDIO_DATA`. Kết quả thành công lưu ở `result.mp4`. Chưa có tự dọn theo thời gian. Tệp trung gian nằm ở `work/` cho tới khi job kết thúc. Một worker chạy tối đa một lượt tại một thời điểm. API nhận tối đa bốn lượt chưa hoàn tất. Khi khởi động lại, API nạp các lượt còn chờ theo thứ tự đã lưu. Lượt ComfyUI đang thực thi được đối soát qua `prompt_id`, `client_id` hoặc MP4 mang mã tác vụ. Nếu không xác nhận được trạng thái của engine, hoặc API dừng giữa lượt Fashion, API giữ hàng đợi ở trạng thái tạm dừng để người vận hành kiểm tra tiến trình GPU.
 
 ## 4. Đánh giá lựa chọn kỹ thuật
 

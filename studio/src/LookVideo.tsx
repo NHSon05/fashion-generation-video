@@ -48,11 +48,6 @@ export async function post(
     try {
       const r = await fetch(url, { method: "POST", headers, body });
       const j = await r.json();
-      // The GPU slot frees a moment after the record says "done".
-      if (r.status === 409 && tries > 1) {
-        await new Promise((ok) => setTimeout(ok, 1500));
-        continue;
-      }
       if (!r.ok)
         throw Error(
           typeof j.detail === "string"
@@ -193,9 +188,11 @@ function savedLook(): { look?: string; clip?: string; approved?: boolean } {
 
 export function LookVideo({
   engine,
+  review,
   onBusy,
 }: {
   engine?: string;
+  review?: Job;
   onBusy: (busy: boolean) => void;
 }) {
   const [was] = useState(savedLook);
@@ -209,7 +206,15 @@ export function LookVideo({
   const [look, setLook] = useState(() => restored(was.look)),
     [approved, approve] = useState(!!was.approved),
     [clip, setClip] = useState(() => restored(was.clip)),
-    [msg, message] = useState("");
+    [msg, message] = useState(""),
+    [sendingLook, setSendingLook] = useState(false);
+  useEffect(() => {
+    if (!review) return;
+    setLook(review);
+    setClip(null);
+    approve(false);
+    message("");
+  }, [review]);
   usePoll(look, setLook, message);
   usePoll(clip, setClip, message);
   const busy = !ended(look) || !ended(clip);
@@ -235,20 +240,26 @@ export function LookVideo({
   async function makeLook() {
     if (!person || !garment)
       return message("Chọn ảnh người mẫu và ảnh trang phục.");
+    // Any changed input clears the look, so one still here had these inputs: the same seed would only repeat it.
+    const next = look && look.status !== "failed" ? (seed + 1) % 2147483648 : seed;
     const body = new FormData();
     body.set(
       "settings",
-      JSON.stringify({ seed, steps, ...(edit.trim() ? { edit } : {}) }),
+      JSON.stringify({ seed: next, steps, ...(edit.trim() ? { edit } : {}) }),
     );
     body.set("person", person);
     body.set("garment", garment);
-    stale();
-    setLook({ id: "", status: "sending" });
+    setSendingLook(true);
+    message("");
     try {
       setLook({ id: await post("/api/looks", body), status: "queued" });
+      setSeed(next);
+      setClip(null);
+      approve(false);
     } catch (e) {
-      setLook(null);
       message(String(e));
+    } finally {
+      setSendingLook(false);
     }
   }
   async function makeClip() {
@@ -323,7 +334,7 @@ export function LookVideo({
             </select>
           </label>
         </div>
-        <button className="lv-go" disabled={busy} onClick={makeLook}>
+        <button className="lv-go" disabled={sendingLook || clip?.status === "sending"} onClick={makeLook}>
           <ImagePlus size={16} />
           Tạo ảnh thử đồ
         </button>

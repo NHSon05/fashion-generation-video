@@ -81,7 +81,7 @@ flowchart LR
 
   FastAPI serves these files itself, so the GPU machine needs no Node.js.
 
-- **API:** FastAPI runs as one process with one job at a time and returns 409 when busy. It accepts files, checks them with FFmpeg, writes job state to `record.json`, and serves the image or MP4.
+- **API:** FastAPI runs as one process with one worker. It accepts up to four unfinished jobs and runs them in submission order. It accepts files, checks them with FFmpeg, writes job state to `record.json`, and serves the image or MP4.
 - **Engine:** chosen at startup from environment variables.
   - `fashion` when `FASHION_ROOT` is set: Qwen, Wan, WearAct.
   - `comfy` when `COMFY_ROOT` is set: VACE through ComfyUI.
@@ -276,7 +276,11 @@ Every POST needs the `X-Studio: 1` header and must come from the Studio's own or
 Limits and error codes:
 
 - Each image ≤ 20 MiB, sides from 240 px, at most 24 MP. Videos ≤ 100 MiB.
-- 409: the machine is busy. 413: file too large. 422: bad settings or files.
+Open **Tác vụ** to follow jobs across workflows, reopen a finished look for approval, or download a video. A failed job normally frees the worker for the next job. Waiting jobs survive API restart while `STUDIO_DATA` remains on disk. Deleting a Colab runtime removes jobs stored on its local disk.
+
+If Studio reports a paused queue, check the ComfyUI prompt queue or the Fashion model processes on the GPU host. After confirming the previous render has ended, stop the API, remove `queue-paused.txt` from `STUDIO_DATA` (default `.local/jobs`), and restart the API with the same engine and job directory. The Vast and Colab stop helpers normally wait for unfinished jobs, so a paused queue may require stopping the API process directly. If an old ComfyUI job is still in flight, let it finish before clearing the pause.
+
+- 409: the queue is full, a request ID conflicts, or a required result is pending. 413: file too large. 422: bad settings or files. 507: insufficient disk space for the upload.
 - Some errors appear only after the API has returned 202, so check the job's final state.
 - Full details are in [docs/architecture.md](docs/architecture.md).
 
@@ -320,7 +324,7 @@ Checks before renting:
 ```
 studio/src/        UI: Studio.tsx (Workflow, tabs, job tracking), LookVideo.tsx (Image → Video tab)
 studio/public/     plan.html (Plan tab)
-gpu/app.py         FastAPI: endpoints, one-job queue, duplicate protection, recovery on restart
+gpu/app.py         FastAPI: endpoints, bounded FIFO queue, duplicate protection, recovery on restart
 gpu/fashion.py     fashion engine: model download, pinned libraries, worker runs, time limits
 gpu/workers/       qwen_look.py · wan_clip.py · wearact_swap.py (run in their own process on the GPU)
 gpu/fashion.json   Model manifest: repo, revision, size, SHA-256
@@ -353,7 +357,7 @@ GitHub Actions runs `make test` and `make test-ui` on every push and pull reques
 
 ## 13. Limits, security and data
 
-- **One trusted user.** There is no login, no permissions and no durable queue yet, and only one job runs at a time. Do not expose the API directly to the Internet. The `X-Studio` header is not a substitute for authentication.
+- **One trusted user.** There is no login or permission management. The API restores waiting jobs from the job directory after restart. Do not expose the API directly to the Internet. The `X-Studio` header is not a substitute for authentication.
 - **Data:** images, videos and prompts only go to the GPU machine you choose. No third-party AI service is called, unless you set `GEMINI_API_KEY`: in Create video, pressing Tab in an empty prompt (or its button) then sends the images to Google Gemini, which writes the prompt. Nothing is sent before that, and Outfit swap never uses Gemini. On the free tier Google may use that data to improve its products. Only use images and videos you have the right to process, especially photos of real people.
 - **Storage:** results live in `STUDIO_DATA/{id}/` (default `.local/jobs`) and are not cleaned up automatically. Download results before shutting the GPU machine down.
 - **Cost:** Colab shuts down after `CAP_MINUTES`. Vast does not, so you must click Destroy. Closing the tunnel or the browser tab stops neither the job nor the billing.

@@ -3,6 +3,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 import unittest
 import uuid
@@ -55,9 +56,7 @@ def synthetic(folder):
 
 
 def settle():
-    # The record turns final just before the worker's finally frees the slot.
-    assert service.slot.acquire(timeout=5), "slot never freed"
-    service.slot.release()
+    service.pool.submit(lambda: None).result(timeout=5)
 
 
 class StudioTest(unittest.TestCase):
@@ -73,6 +72,7 @@ class StudioTest(unittest.TestCase):
         cls.tmp.cleanup()
 
     def setUp(self):
+        self.addCleanup((self.folder / service.PAUSED).unlink, missing_ok=True)
         for target, value in [("ROOT", self.folder), ("ENGINE", "check")]:
             change = patch.object(service, target, value)
             change.start()
@@ -435,17 +435,91 @@ class StudioTest(unittest.TestCase):
         self.assertIn("chạy lại", job["error"])
         self.assertEqual(calls, [])
 
-    def test_slot(self):
-        service.slot.acquire()
-        try:
-            r = self.client.post(
-                "/api/jobs",
-                data={"graph": json.dumps(fixture())},
-                files={"video": ("a.mp4", b"x")},
+    def test_queue_capacity_and_fifo(self):
+        started = threading.Event()
+        release = threading.Event()
+        executed = []
+
+        def run(key, graph, job, resume=False):
+            executed.append(key)
+            started.set()
+            self.assertTrue(release.wait(10))
+            job["status"] = "failed" if len(executed) == 1 else "done"
+            service.save(self.folder / key, job)
+
+        def submit(request_id):
+            return self.client.post(
+                "/api/jobs", data={"graph": json.dumps(fixture())},
+                files={"video": ("a.mp4", b"x"), "product": ("a.png", b"x")},
+                headers={"X-Request-Id": request_id},
             )
-            self.assertEqual(r.status_code, 409)
-        finally:
-            service.slot.release()
+
+        request_ids = [str(uuid.uuid4()) for _ in range(service.MAX_PENDING)]
+        with patch.object(service, "run", run):
+            try:
+                requests = [submit(request_id) for request_id in request_ids]
+                self.assertEqual([r.status_code for r in requests], [202] * service.MAX_PENDING)
+                ids = [r.json()["id"] for r in requests]
+                self.assertTrue(started.wait(5))
+                self.assertEqual(executed, ids[:1])
+                listing = self.client.get("/api/jobs").json()["jobs"]
+                self.assertEqual([r["id"] for r in listing[:len(ids)]], ids)
+                self.assertEqual(submit(str(uuid.uuid4())).status_code, 409)
+                self.assertEqual(submit(request_ids[0]).json(), {"id": ids[0]})
+            finally:
+                release.set()
+                settle()
+        self.assertEqual(executed, ids)
+        self.assertEqual(self.client.get(f"/api/jobs/{ids[-1]}").json()["status"], "done")
+
+    def test_queue_keeps_waiting_job_when_gpu_restart_requires_reconciliation(self):
+        with tempfile.TemporaryDirectory() as root, patch.object(service, "ROOT", Path(root)):
+            keys = [uuid.uuid4().hex for _ in range(2)]
+            for i, (key, status) in enumerate(zip(keys, ["rendering", "queued"])):
+                folder = service.ROOT / key
+                folder.mkdir()
+                service.save(folder, dict(id=key, status=status, created=time.time(), order=i,
+                                          engine="fashion", kind="swap", swap={}))
+            with patch.object(service, "ENGINE", "fashion"), patch.object(service, "produce") as worker:
+                service.recover()
+                settle()
+                worker.assert_not_called()
+                self.assertEqual(service.lookup(keys[1])["status"], "queued")
+                self.assertTrue(self.client.get("/api/jobs").json()["paused"])
+                with self.assertRaises(service.HTTPException) as paused:  # nothing new is taken while it cannot run
+                    service.enqueue(None, "", [], {})
+                self.assertIn("tạm dừng", paused.exception.detail)
+                (service.ROOT / service.PAUSED).unlink()
+                service.recover()
+                settle()
+                worker.assert_called_once()
+                self.assertEqual(worker.call_args.args[0], keys[1])
+
+    def test_stopping_api_leaves_waiting_jobs_for_the_next_start(self):
+        started, release, ran = threading.Event(), threading.Event(), []
+
+        def produce(key, job):
+            ran.append(key)
+            started.set()
+            release.wait(10)
+            job["status"] = "done"
+            service.save(service.ROOT / key, job)
+
+        with tempfile.TemporaryDirectory() as root, patch.object(service, "ROOT", Path(root)), \
+                patch.object(service, "produce", produce):
+            self.addCleanup(service.stopping.clear)
+            try:
+                with TestClient(service.app):
+                    ids = [service.enqueue(None, "", [], dict(kind="swap", swap={}))["id"] for _ in range(2)]
+                    self.assertTrue(started.wait(5))
+            finally:
+                release.set()
+            settle()
+            self.assertEqual(ran, ids[:1])
+            self.assertEqual(service.lookup(ids[1])["status"], "queued")
+            with TestClient(service.app):
+                settle()
+            self.assertEqual(ran, ids)
 
     def test_comfy_protocol(self):
         import httpx

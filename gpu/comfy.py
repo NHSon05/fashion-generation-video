@@ -60,15 +60,20 @@ def execute(d, g, key, size, report):
             for p in staged(root, key):
                 shutil.copyfile(d / p.name.removeprefix(key + "-"), p)
             sent = True
-            res = api.post("/prompt", json={"prompt": graph, "client_id": key})
-            if res.status_code == 400:
-                sent = False
-                raise RuntimeError(
-                    "ComfyUI từ chối workflow. Kiểm tra node "
-                    + ", ".join(res.json().get("node_errors", {}))
-                    + " và tên model."
-                )
-            pid = res.raise_for_status().json()["prompt_id"]
+            try:
+                res = api.post("/prompt", json={"prompt": graph, "client_id": key})
+                if res.status_code == 400:
+                    sent = False
+                    raise RuntimeError(
+                        "ComfyUI từ chối workflow. Kiểm tra node "
+                        + ", ".join(res.json().get("node_errors", {}))
+                        + " và tên model."
+                    )
+                pid = res.raise_for_status().json()["prompt_id"]
+            except (httpx.HTTPError, ValueError, KeyError) as exc:
+                if not sent:
+                    raise
+                raise Reconcile("Chưa xác nhận được phản hồi của ComfyUI. Kiểm tra hàng đợi trước khi chạy tiếp.") from exc
             report("rendering", prompt_id=pid)
             wait(api, root, d, key, pid)
         finally:
@@ -122,6 +127,8 @@ def wait(api, root, d, key, pid):
             rec = api.get("/history/" + pid).raise_for_status().json().get(pid)
         except httpx.TransportError:
             rec = None  # a dropped connection is not a failed render; keep polling
+        except (httpx.HTTPError, ValueError) as exc:
+            raise Reconcile("Chưa xác nhận được trạng thái ComfyUI. Kiểm tra hàng đợi trước khi chạy tiếp.") from exc
         if rec:
             for p in staged(root, key):  # the prompt has finished with its inputs
                 p.unlink(missing_ok=True)
@@ -141,6 +148,6 @@ def wait(api, root, d, key, pid):
             file = files[0]
             return take(root, d, key, root / "output" / file.get("subfolder", "") / file["filename"])
         time.sleep(2)
-    raise RuntimeError(
+    raise Reconcile(
         "Hết 30 phút đợi. Kiểm tra hàng đợi ComfyUI trước khi thử lại."
     )

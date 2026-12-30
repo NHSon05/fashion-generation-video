@@ -185,16 +185,6 @@ small {
   stroke: #fff !important;
   stroke-dasharray: 5;
 }
-.receipt {
-  display: grid;
-  gap: 8px;
-  font-size: 13px;
-}
-.receipt video {
-  width: 100%;
-  max-height: 250px;
-  background: #111;
-}
 a {
   color: var(--mint);
 }
@@ -951,7 +941,9 @@ label.placeholder:hover {
   padding: 4px;
 }
 .toast {
-  bottom: 70px;
+  position: fixed;
+  z-index: 10; /* above the task list */
+  bottom: 94px;
   left: 50%;
   transform: translateX(-50%);
   width: max-content;
@@ -1215,5 +1207,93 @@ label.placeholder:hover {
 @media (max-width: 900px) {
   .lv {
     grid-template-columns: 1fr;
+  }
+}
+
+/* The task list sits beside the page; on narrow screens it covers the edge instead. */
+.job-queue {
+  position: fixed;
+  z-index: 9;
+  top: var(--head);
+  right: 0;
+  bottom: 0;
+  width: min(300px, 100%);
+  padding: 14px;
+  overflow: auto;
+  background: #1c1d21;
+  border-left: 1px solid var(--line);
+  font-size: 13px;
+}
+@media (min-width: 1000px) {
+  .beside > :not(.appbar, .job-queue) {
+    margin-right: 300px;
+  }
+  .beside > .planFrame {
+    width: calc(100% - 300px);
+  }
+}
+.job-queue h2 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 0 6px;
+  font-size: 14px;
+}
+.job-queue button,
+.queueToggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #bcc0cb;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.job-queue li button {
+  padding: 0;
+  color: #8dbeff;
+}
+.job-queue h2 button:hover,
+.queueToggle:hover {
+  background: #373940;
+  color: white;
+}
+.queueToggle[aria-expanded="true"] {
+  background: #273953;
+  color: #abd0ff;
+}
+.job-queue ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.job-queue li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.job-queue li > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.job-queue time,
+.job-queue small {
+  color: #b9bdc9;
+  font-size: 0.85em;
+}
+.job-queue a {
+  color: #8dbeff;
+  white-space: nowrap;
+}
+@media (max-width: 740px) {
+  .queueToggle span {
+    display: none;
   }
 }
