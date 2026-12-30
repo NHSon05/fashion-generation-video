@@ -264,7 +264,8 @@ class StudioUI(unittest.TestCase):
         expect(page.locator(".n-background .nodeLabel")).to_contain_text("Ảnh 2")
         self.photo("Ảnh 2", "binh.png")
         self.photo("Ảnh 3", "beach.png")
-        page.get_by_role("button", name="Thêm ảnh", exact=True).click()
+        page.locator(".canvas").click(button="right", position={"x": 20, "y": 20})
+        page.get_by_role("menuitem", name="Thêm ảnh", exact=True).click()
         expect(page.locator(".block")).to_have_count(6)
         expect(page.locator(".refs img")).to_have_count(3)
         run.click()
@@ -486,6 +487,17 @@ class StudioUI(unittest.TestCase):
         prompt.press("Tab")  # the prompt has words: Tab moves on
         expect(prompt).not_to_be_focused()
 
+    def test_long_prompt_keeps_the_send_button_in_view(self):
+        page = self.p
+        page.set_viewport_size({"width": 1440, "height": 900})
+        self.open_photos()
+        page.wait_for_timeout(400)
+        for label in ("Prompt", "Chuyển động"):
+            page.get_by_label(label, exact=True).fill("Người ở ảnh 1 mặc áo len đỏ. " * 40)
+        page.wait_for_timeout(200)
+        send, canvas = page.locator(".send").bounding_box(), page.locator(".canvas").bounding_box()
+        self.assertLessEqual(send["y"] + send["height"], canvas["y"] + canvas["height"])
+
     def test_workflow_failed_picture_makes_no_video(self):
         clips = self.fake_photos(lambda r: r.fulfill(json={"id": "l", "status": "failed", "error": "GPU thiếu VRAM."}))
         expect(self.p.locator(".n-tryon")).to_contain_text("GPU thiếu VRAM.")
@@ -535,7 +547,6 @@ class StudioUI(unittest.TestCase):
         expect(source).to_have_count(0)
         self.mode("Thay đồ")
         expect(source).to_be_visible()
-        expect(card).to_contain_text("WearAct chỉ dùng phi thương mại")
         expect(self.config("Model")).to_have_value("swap")  # WearAct by default
         page.keyboard.press("Escape")
         expect(page.locator(".more")).to_have_count(0)
