@@ -1266,6 +1266,19 @@ label.placeholder:hover {
   background: #273953;
   color: #abd0ff;
 }
+.job-queue .paused {
+  margin: 8px 0;
+  padding: 10px;
+  border: 1px solid #8a6a2f;
+  border-radius: 8px;
+}
+.job-queue .paused p {
+  margin: 0 0 8px;
+}
+.job-queue .paused button {
+  background: #273953;
+  color: #abd0ff;
+}
 .job-queue ul {
   list-style: none;
   margin: 0;

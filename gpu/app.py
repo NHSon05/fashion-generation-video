@@ -176,6 +176,8 @@ def pause_reason():
 def dispatch(job, resume=False):
     if stopping.is_set() or pause_reason() is not None:
         return
+    if not resume and lookup(job["id"])["status"] != "queued":  # scheduled twice around a pause
+        return
     if "graph" in job:
         run(job["id"], Graph.model_validate(job["graph"]), job, resume)
     else:
@@ -272,7 +274,7 @@ def enqueue(claim, text, uploads, fields):
             return {"id": known["job"]}
         claim.unlink()
     if (reason := pause_reason()) is not None:
-        raise HTTPException(409, "Hàng đợi đang tạm dừng, chưa nhận tác vụ mới. " + reason)
+        raise HTTPException(409, "Hàng đợi đang tạm dừng, chưa nhận tác vụ mới. Mở Tác vụ để tiếp tục. " + reason)
     pending = [job for job in records() if job["status"] not in state.END]
     if len(pending) >= MAX_PENDING:
         raise HTTPException(409, "Hàng đợi đã đầy (tối đa 4 tác vụ). Hãy thử lại khi có chỗ.")
@@ -543,6 +545,17 @@ def list_jobs():
         fields = ("id", "status", "created", "progress", "seconds", "error", "ai", "parent")
         items.append({**{name: job[name] for name in fields if name in job}, "kind": kind})
     return {"jobs": items, "paused": pause_reason()}
+
+
+@app.post("/api/queue/resume")
+def resume_queue():
+    """The user has checked that the old render is over: run the waiting jobs again, in order."""
+    with claims:
+        (ROOT / PAUSED).unlink(missing_ok=True)
+        waiting = [job for job in records() if job["status"] == "queued" and job["engine"] == ENGINE]
+        for job in sorted(waiting, key=lambda job: job["order"]):
+            pool.submit(dispatch, job)
+    return list_jobs()
 
 
 @app.get("/api/jobs/{key}")

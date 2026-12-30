@@ -489,8 +489,16 @@ class StudioTest(unittest.TestCase):
                 with self.assertRaises(service.HTTPException) as paused:  # nothing new is taken while it cannot run
                     service.enqueue(None, "", [], {})
                 self.assertIn("tạm dừng", paused.exception.detail)
-                (service.ROOT / service.PAUSED).unlink()
-                service.recover()
+                def finish(key, job):
+                    service.save(service.ROOT / key, {**job, "status": "done"})
+
+                worker.side_effect = finish
+                gate = threading.Event()
+                service.pool.submit(gate.wait, 5)
+                for _ in range(2):  # a second click must not run the job twice
+                    resumed = self.client.post("/api/queue/resume", content="{}")
+                    self.assertEqual((resumed.status_code, resumed.json()["paused"]), (200, None))
+                gate.set()
                 settle()
                 worker.assert_called_once()
                 self.assertEqual(worker.call_args.args[0], keys[1])

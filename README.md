@@ -278,7 +278,7 @@ Limits and error codes:
 - Each image ≤ 20 MiB, sides from 240 px, at most 24 MP. Videos ≤ 100 MiB.
 Open **Tác vụ** to follow jobs across workflows, reopen a finished look for approval, or download a video. A failed job normally frees the worker for the next job. Waiting jobs survive API restart while `STUDIO_DATA` remains on disk. Deleting a Colab runtime removes jobs stored on its local disk.
 
-If Studio reports a paused queue, check the ComfyUI prompt queue or the Fashion model processes on the GPU host. After confirming the previous render has ended, stop the API, remove `queue-paused.txt` from `STUDIO_DATA` (default `.local/jobs`), and restart the API with the same engine and job directory. The Vast and Colab stop helpers normally wait for unfinished jobs, so a paused queue may require stopping the API process directly. If an old ComfyUI job is still in flight, let it finish before clearing the pause.
+If the API stops in the middle of a GPU run, the queue pauses and takes no new jobs. Check that the old render is over: `nvidia-smi` shows no model process, or the ComfyUI queue is empty. Then open **Tác vụ** and press **Tiếp tục**: the waiting jobs run in their order. The interrupted job is marked failed, so send it again.
 
 - 409: the queue is full, a request ID conflicts, or a required result is pending. 413: file too large. 422: bad settings or files. 507: insufficient disk space for the upload.
 - Some errors appear only after the API has returned 202, so check the job's final state.

@@ -535,6 +535,7 @@ class StudioUI(unittest.TestCase):
         expect(source).to_have_count(0)
         self.mode("Thay đồ")
         expect(source).to_be_visible()
+        expect(card).to_contain_text("WearAct chỉ dùng phi thương mại")
         expect(self.config("Model")).to_have_value("swap")  # WearAct by default
         page.keyboard.press("Escape")
         expect(page.locator(".more")).to_have_count(0)
@@ -773,6 +774,32 @@ class StudioUI(unittest.TestCase):
         jobs["1" * 32] = "done"
         toast = page.locator(".toast")
         expect(toast).to_contain_text("“Đi dạo”: Hàng đợi đã đầy.", timeout=8000)  # seen from any tab
+        expect(toast).to_contain_text("Quay lại bản trước")
+        jobs["2" * 32] = "done"
+        expect(toast).to_contain_text("“Ngồi ghế”", timeout=8000)
+        expect(toast).not_to_contain_text("Quay lại bản trước")  # it is the one on screen
+
+    def test_paused_queue_continues_from_the_panel(self):
+        page, state = self.p, {"jobs": [], "paused": "API dừng giữa lượt GPU."}
+        page.route("**/api/jobs", lambda r: r.fulfill(json=state))
+
+        def resume(route):
+            self.assertEqual(route.request.headers["x-studio"], "1")
+            state["paused"] = None
+            route.fulfill(json=state)
+
+        page.route("**/api/queue/resume", resume)
+        page.goto(self.url)
+        page.get_by_role("button", name="Tác vụ", exact=True).click()
+        panel, button = page.locator(".job-queue"), page.get_by_role("button", name="Tiếp tục")
+        expect(panel).to_contain_text("Hàng đợi tạm dừng. API dừng giữa lượt GPU.")
+        page.once("dialog", lambda d: d.dismiss())
+        button.click()
+        expect(button).to_be_visible()
+        page.once("dialog", lambda d: d.accept())
+        button.click()
+        expect(panel).not_to_contain_text("tạm dừng")
+        expect(button).to_have_count(0)
 
     def test_submit_two_jobs_and_reload_queue(self):
         page = self.p
@@ -806,10 +833,13 @@ class StudioUI(unittest.TestCase):
         expect(rows.nth(0)).to_contain_text("Đang chạy")
         expect(rows.nth(1)).to_contain_text("Đang đợi")
         for record in records:
-            record["status"] = "done"
+            record.update(status="done", ai=record is records[1])
         for index, record in enumerate(records):
             expect(rows.nth(index).get_by_role("link", name="Tải video")).to_have_attribute(
                 "href", f"/api/jobs/{record['id']}/video")
+        expect(rows.nth(0)).to_contain_text("mô phỏng CPU")
+        expect(rows.nth(1)).not_to_contain_text("mô phỏng CPU")
+        expect(rows.nth(0).locator("time")).to_contain_text("/")  # the date too
         page.get_by_role("button", name="Đóng danh sách tác vụ").click()
         expect(rows).to_have_count(0)
         expect(toggle).to_have_attribute("aria-expanded", "false")

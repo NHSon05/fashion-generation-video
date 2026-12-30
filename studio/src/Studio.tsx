@@ -437,7 +437,7 @@ function WorkflowRun({
       .then(
         (id) => ({ id, status: "queued" }),
         (e) => {
-          message(`Chưa gửi được bước tạo video của “${version.prompt.slice(0, 40)}”: ${e.message} Mở bản đó bằng Quay lại bản trước rồi bấm Duyệt & tạo video.`);
+          message(`Chưa gửi được bước tạo video của “${version.prompt.slice(0, 40)}”: ${e.message} ${latest ? "Bấm" : "Mở bản đó bằng Quay lại bản trước rồi bấm"} Duyệt & tạo video để gửi lại.`);
           return { id: "", status: "failed", error: e.message };
         },
       )
@@ -460,6 +460,21 @@ const queueNames: Record<string, string> = {
 function JobQueue({ review, close }: { review: (job: Job) => void; close: () => void }) {
   const [queue, setQueue] = useState<{ jobs: QueueJob[]; paused: string | null }>();
   const [offline, setOffline] = useState(false);
+  const [resuming, setResuming] = useState(false);
+  async function resume() {
+    if (!window.confirm("Chỉ tiếp tục khi lượt GPU cũ đã dừng: lệnh nvidia-smi không còn tiến trình model nào, hoặc hàng đợi ComfyUI đã trống. Tiếp tục?"))
+      return;
+    setResuming(true);
+    try {
+      const r = await fetch("/api/queue/resume", { method: "POST", headers: { "X-Studio": "1" }, body: "{}" });
+      if (!r.ok) throw Error();
+      setQueue(await r.json());
+    } catch {
+      setOffline(true);
+    } finally {
+      setResuming(false);
+    }
+  }
   useEffect(() => {
     const ctrl = new AbortController();
     let timer = 0;
@@ -492,7 +507,12 @@ function JobQueue({ review, close }: { review: (job: Job) => void; close: () => 
         </button>
       </h2>
       {offline && <p role="status">Mất kết nối với Studio API.</p>}
-      {queue?.paused && <p role="status">Hàng đợi tạm dừng. {queue.paused}</p>}
+      {queue?.paused != null && (
+        <div className="paused">
+          <p role="status">Hàng đợi tạm dừng. {queue.paused}</p>
+          <button disabled={resuming} onClick={resume}>Tiếp tục</button>
+        </div>
+      )}
       {queue?.jobs.length === 0 && <p>Chưa có tác vụ.</p>}
       <ul>
         {queue?.jobs.map((job) => (
@@ -500,11 +520,12 @@ function JobQueue({ review, close }: { review: (job: Job) => void; close: () => 
             <div>
               <strong>{queueNames[job.kind]}</strong>{" "}
               <time dateTime={new Date(job.created * 1000).toISOString()}>
-                {new Date(job.created * 1000).toLocaleTimeString("vi-VN")}
+                {new Date(job.created * 1000).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" })}
               </time>{" "}
               <small>{job.id.slice(0, 8)}</small>
               <div>
                 {words[job.status]}
+                {job.status === "done" && !job.ai ? " · mô phỏng CPU, không phải AI" : ""}
                 {job.progress != null && !ended(job) ? ` · ${Math.round(job.progress)}%` : ""}
                 {job.error ? ` · ${job.error}` : ""}
               </div>
@@ -693,6 +714,12 @@ function Composer({ t, still }: { t: Tools; still: boolean }) {
         <small>
           Qwen cho kết quả tốt nhất với 1–3 ảnh. Nhiều ảnh hơn dễ lẫn khuôn mặt
           hoặc trang phục.
+        </small>
+      )}
+      {wear && (
+        <small>
+          Mọi ảnh đang nối đều là trang phục để mặc vào: xóa dây của ảnh người
+          hoặc ảnh nền. WearAct chỉ dùng phi thương mại.
         </small>
       )}
       <div
