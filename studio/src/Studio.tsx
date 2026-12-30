@@ -54,9 +54,13 @@ import {
   Trash2,
   Unplug,
 } from "lucide-react";
-import { Menu, type MenuGroup } from "./Menu";
 import { chosen, mentioned } from "./refs";
-import { LookVideo, Progress, ended, post, usePoll, words, type Job } from "./LookVideo";
+import { LookVideo } from "./LookVideo";
+import {
+  FileInput, IMAGES, Menu, Numeric, PROMPT_MAX, Pick, Progress, PromptBox, SEED_MAX,
+  download, ended, jobFile, nextSeed, post, send, standalone, storage, usePoll, useURL, validSeed, words,
+  type Job, type MenuGroup,
+} from "./shared";
 
 const kinds = [
   "source",
@@ -276,11 +280,11 @@ function readOut(o: any): Out {
   if (!o) return { ...outInit, pipe: "vace" };
   return {
     pipe: ["vace", "swap"].includes(o.pipe) ? o.pipe : "wan",
-    motion: typeof o.motion === "string" ? o.motion.slice(0, 1500) : "",
+    motion: typeof o.motion === "string" ? o.motion.slice(0, PROMPT_MAX) : "",
     profile: Object.hasOwn(profiles, o.profile) ? o.profile : outInit.profile,
     seconds: [1, 2, 3, 4, 5].includes(o.seconds) ? o.seconds : outInit.seconds,
     fps: [16, 24, 32].includes(o.fps) ? o.fps : outInit.fps,
-    wear: typeof o.wear === "string" ? o.wear.slice(0, 1500) : "",
+    wear: typeof o.wear === "string" ? o.wear.slice(0, PROMPT_MAX) : "",
     length: lengths.includes(o.length) ? o.length : outInit.length,
   };
 }
@@ -355,27 +359,7 @@ function start() {
     return preset(standalone ? "matte" : "zone");
   }
 }
-const standalone = typeof (window as any).__fashionDemo !== "undefined";
 const demo = (window as any).__fashionDemo || {};
-const storage = {
-  get(k: string) {
-    try {
-      return localStorage.getItem((standalone ? "sample." : "") + k);
-    } catch {
-      return null;
-    }
-  },
-  set(k: string, v: string) {
-    try {
-      localStorage.setItem((standalone ? "sample." : "") + k, v);
-    } catch {}
-  },
-  del(k: string) {
-    try {
-      localStorage.removeItem((standalone ? "sample." : "") + k);
-    } catch {}
-  },
-};
 if (
   standalone &&
   !document
@@ -466,9 +450,7 @@ function JobQueue({ review, close }: { review: (job: Job) => void; close: () => 
       return;
     setResuming(true);
     try {
-      const r = await fetch("/api/queue/resume", { method: "POST", headers: { "X-Studio": "1" }, body: "{}" });
-      if (!r.ok) throw Error();
-      setQueue(await r.json());
+      setQueue(await send("/api/queue/resume", "{}"));
     } catch {
       setOffline(true);
     } finally {
@@ -534,7 +516,7 @@ function JobQueue({ review, close }: { review: (job: Job) => void; close: () => 
               job.kind === "look" ? (
                 <button onClick={() => review(job)}>Mở ảnh</button>
               ) : (
-                <a href={`/api/jobs/${job.id}/video`} download>Tải video</a>
+                <a href={jobFile(job.id, "video")} download>Tải video</a>
               )
             )}
           </li>
@@ -556,7 +538,6 @@ type Tools = {
   swap: (kind: "matte" | "zone") => void;
   has: (id: string) => boolean;
   focus: (id: Kind) => void;
-  addRef?: () => void;
   sent: Asset[]; // images in the order the prompt counts them
   out: Out;
   setOut: (o: Partial<Out>) => void;
@@ -662,8 +643,8 @@ function Composer({ t, still }: { t: Tools; still: boolean }) {
           ))}
       </div>
       {wan && <b className="field">Ghép ảnh</b>}
-      <textarea
-        aria-label="Prompt"
+      <PromptBox
+        label="Prompt"
         placeholder={
           wear
             ? "Không bắt buộc. Ví dụ: mặc áo ở ảnh 1 và quần ở ảnh 2, giữ nguyên giày. Tiếng Anh thường cho kết quả tốt hơn."
@@ -672,18 +653,15 @@ function Composer({ t, still }: { t: Tools; still: boolean }) {
             : "Mô tả trang phục và những gì cần giữ nguyên…"
         }
         rows={2}
-        maxLength={1500}
         value={prompt}
-        onChange={(e) =>
-          wear ? setOut({ wear: e.target.value }) : patch({ prompt: e.target.value })
-        }
+        onChange={(v) => (wear ? setOut({ wear: v }) : patch({ prompt: v }))}
         onKeyDown={(e) => {
           if (!t.ask || t.asking || e.key !== "Tab" || e.shiftKey) return;
           e.preventDefault(); // only while the prompt is empty; otherwise Tab moves on as usual
           t.ask();
         }}
       />
-      {prompt.length > 1200 && <span className="count">{prompt.length}/1500</span>}
+      {prompt.length > 1200 && <span className="count">{prompt.length}/{PROMPT_MAX}</span>}
       {t.ask && (
         <div className="ask">
           <button className="offer" disabled={t.asking} onClick={t.ask}>
@@ -703,13 +681,12 @@ function Composer({ t, still }: { t: Tools; still: boolean }) {
       {wan && (
         <>
           <b className="field line">Chuyển động</b>
-          <textarea
-            aria-label="Chuyển động"
+          <PromptBox
+            label="Chuyển động"
             placeholder="Không bắt buộc. Ví dụ: xoay vai, bước tới, máy quay cố định"
             rows={1}
-            maxLength={1500}
             value={out.motion}
-            onChange={(e) => setOut({ motion: e.target.value })}
+            onChange={(motion) => setOut({ motion })}
           />
         </>
       )}
@@ -815,7 +792,7 @@ function Composer({ t, still }: { t: Tools; still: boolean }) {
                 />
               </>
             )}
-            {numeric("seed", "seed", 0, 2147483647)}
+            {numeric("seed", "seed", 0, SEED_MAX)}
             <small>
               {wear
                 ? "480p · 24 fps · lấy từ đầu video"
@@ -855,47 +832,6 @@ function Composer({ t, still }: { t: Tools; still: boolean }) {
         </button>
       </div>
     </div>
-  );
-}
-function Pick(p: {
-  label: string;
-  value: string | number;
-  options: [value: string | number, text: string, disabled?: boolean][];
-  onChange: (v: string) => void;
-}) {
-  return (
-    <label className="widget">
-      {p.label}
-      <select aria-label={p.label} value={p.value} onChange={(e) => p.onChange(e.target.value)}>
-        {p.options.map(([value, text, disabled]) => (
-          <option key={value} value={value} disabled={disabled}>
-            {text}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-}
-function Numeric(p: {
-  label: string;
-  min: number;
-  max: number;
-  value: number;
-  onChange: (v: number) => void;
-}) {
-  return (
-    <label className="widget">
-      {p.label}
-      <input
-        aria-label={p.label}
-        type="number"
-        min={p.min}
-        max={p.max}
-        step={p.label.startsWith("start") ? 0.01 : 1}
-        value={p.value}
-        onChange={(e) => p.onChange(Number(e.target.value))}
-      />
-    </label>
   );
 }
 function Block({ id, data, selected }: NodeProps) {
@@ -973,25 +909,19 @@ function Block({ id, data, selected }: NodeProps) {
         })}
         {upload && (
           <div className="card">
-            <input
+            <FileInput
               id={"file-" + id}
-              type="file"
-              hidden
               aria-label={name}
               accept={
                 image
-                  ? "image/jpeg,image/png,image/webp"
+                  ? IMAGES
                   : film
                     ? "video/mp4,video/quicktime"
                     : id === "video"
-                    ? "image/jpeg,image/png,image/webp,video/mp4"
+                    ? IMAGES + ",video/mp4"
                     : "video/mp4"
               }
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) t.pick(asset, f);
-                e.target.value = "";
-              }}
+              pick={(f) => t.pick(asset, f)}
             />
             {!url ? (
               <label className="placeholder" htmlFor={"file-" + id}>
@@ -1076,17 +1006,8 @@ function Block({ id, data, selected }: NodeProps) {
           <div className="card fields nodrag nowheel nopan">
             <Numeric label="start (s)" min={0} max={600} value={c.start}
               onChange={(start) => patch({ start })} />
-            <label className="widget">
-              frames
-              <select
-                value={c.frames}
-                onChange={(e) => patch({ frames: +e.target.value })}
-              >
-                {[9, 17, 49].map((f) => (
-                  <option key={f}>{f}</option>
-                ))}
-              </select>
-            </label>
+            <Pick label="frames" value={c.frames} options={[9, 17, 49].map((f) => [f, `${f}`])}
+              onChange={(v) => patch({ frames: +v })} />
             <small>{(c.frames / 16).toFixed(2)} s · 16 fps</small>
           </div>
         )}
@@ -1099,7 +1020,7 @@ function Block({ id, data, selected }: NodeProps) {
                 <img
                   draggable={false}
                   alt="Ảnh ghép"
-                  src={`/api/jobs/${photo.id}/image`}
+                  src={jobFile(photo.id, "image")}
                 />
                 {status && (
                   <div className="over">
@@ -1162,7 +1083,7 @@ function Review({ t }: { t: Tools }) {
           <input
             aria-label="Muốn sửa gì?"
             placeholder="Chưa ưng? Nhập chỗ cần sửa, ví dụ: đổi nền sang buổi tối"
-            maxLength={1500}
+            maxLength={PROMPT_MAX}
             value={text}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
@@ -1191,26 +1112,6 @@ function Review({ t }: { t: Tools }) {
   );
 }
 const nodeTypes = { block: Block };
-function useURL(f?: File) {
-  const [url, set] = useState("");
-  useEffect(() => {
-    const u = f ? URL.createObjectURL(f) : "";
-    set(u);
-    return () => {
-      if (u) URL.revokeObjectURL(u);
-    };
-  }, [f]);
-  return url;
-}
-function download(obj: unknown, name: string) {
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(
-    new Blob([JSON.stringify(obj, null, 2)], { type: "application/json" }),
-  );
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-}
 const states: Record<string, string> = {
   sending: "Đang tải tệp",
   queued: "Đang đợi",
@@ -1236,13 +1137,7 @@ export default function Studio() {
   const [info, setInfo] = useState<{ engine: string; ffmpeg: boolean; gemini?: boolean }>(),
     [msg, message] = useState(""),
     [files, setFiles] = useState<Partial<Record<Asset, File>>>({});
-  const [job, setJob] = useState<{
-    id: string;
-    status: string;
-    ai?: boolean;
-    error?: string;
-    seconds?: number;
-  } | null>(() => {
+  const [job, setJob] = useState<Job | null>(() => {
     const id = storage.get("fashion.job");
     return id ? { id, status: "queued" } : null;
   });
@@ -1277,7 +1172,7 @@ export default function Studio() {
   const ids = nodes.map((n) => n.id),
     has = (s: string) => ids.includes(s),
     isAI = info?.engine === "comfy" && has("tryon");
-  const busy = !!job && !["done", "failed"].includes(job.status);
+  const busy = !ended(job);
   const source = useURL(files.source),
     video =
       useURL(files.video) || (!removed.video ? demo.video : undefined),
@@ -1330,37 +1225,10 @@ export default function Studio() {
       })
       .catch(() => message("Mất kết nối với Studio API."));
   }, []);
-  useEffect(() => {
-    if (!job?.id || !busy) return;
-    let ended = false,
-      t: number;
-    async function poll() {
-      try {
-        const r = await fetch("/api/jobs/" + job!.id);
-        if (ended) return;
-        if (r.status === 404) {
-          storage.del("fashion.job");
-          setJob(null);
-          return;
-        }
-        if (!r.ok) throw Error();
-        const j = await r.json();
-        if (!ended) {
-          setJob(j);
-          message("");
-          if (["done", "failed"].includes(j.status)) return;
-        }
-      } catch {
-        if (!ended) message("Đang thử kết nối lại. Không gửi lại tác vụ.");
-      }
-      if (!ended) t = window.setTimeout(poll, 1800);
-    }
-    poll();
-    return () => {
-      ended = true;
-      clearTimeout(t);
-    };
-  }, [job?.id, busy]);
+  usePoll(job, setJob, message, () => {
+    storage.del("fashion.job");
+    setJob(null);
+  });
   function apply(p: typeof initial) {
     setNodes(p.nodes);
     setEdges(p.edges);
@@ -1403,28 +1271,10 @@ export default function Studio() {
     body.set("graph", JSON.stringify(graph));
     for (const [k, v] of Object.entries(files)) if (has(k) && !skips(k) && v) body.set(k, v);
     setJob({ id: "", status: "sending" });
-    // One id per click: a resend after a lost response gets the same job back.
-    const headers = { "X-Studio": "1", "X-Request-Id": crypto.randomUUID() };
-    const send = async (tries: number): Promise<Response> => {
-      try {
-        return await fetch("/api/jobs", { method: "POST", headers, body });
-      } catch (e) {
-        if (tries <= 1) throw e;
-        await new Promise((ok) => setTimeout(ok, 1500));
-        return send(tries - 1);
-      }
-    };
     try {
-      const res = await send(3),
-        j = await res.json();
-      if (!res.ok)
-        throw Error(
-          typeof j.detail === "string"
-            ? j.detail
-            : "Kiểm tra workflow và tệp đầu vào.",
-        );
-      storage.set("fashion.job", j.id);
-      setJob({ id: j.id, status: "queued" });
+      const id = await post("/api/jobs", body);
+      storage.set("fashion.job", id);
+      setJob({ id, status: "queued" });
     } catch (e) {
       message(String(e));
       setJob(null);
@@ -1530,13 +1380,11 @@ export default function Studio() {
       cfg.steps > 50 ||
       cfg.start < 0 ||
       cfg.start > 600 ||
-      !Number.isInteger(cfg.seed) ||
-      cfg.seed < 0 ||
-      cfg.seed > 2147483647
+      !validSeed(cfg.seed)
     )
       return "Kiểm tra lại steps (4–50), seed hoặc thời gian bắt đầu.";
-    if (has("text") && cfg.prompt.length > 1500)
-      return "Mô tả tối đa 1500 ký tự.";
+    if (has("text") && cfg.prompt.length > PROMPT_MAX)
+      return `Mô tả tối đa ${PROMPT_MAX} ký tự.`;
     const [l, t, r, b] = cfg.roi;
     if (
       has("zone") &&
@@ -1639,9 +1487,7 @@ export default function Studio() {
     message("");
     setAsking(true);
     try {
-      const r = await fetch("/api/suggest", { method: "POST", headers: { "X-Studio": "1" }, body });
-      const d = await r.json();
-      if (!r.ok) throw new Error(String(d.detail));
+      const d = await send("/api/suggest", body);
       // Images or words changed meanwhile: the answer no longer fits.
       if (current.current === from) patch({ prompt: d.prompt });
     } catch (e) {
@@ -1660,7 +1506,7 @@ export default function Studio() {
   // Without its own motion text, Wan reads the prompt and every correction so far.
   const clipOf = (seed: number, text: string) => {
     const { motion, profile, seconds, fps } = out;
-    return JSON.stringify({ profile, seconds, fps, seed, motion: (motion.trim() || text).slice(0, 1500) });
+    return JSON.stringify({ profile, seconds, fps, seed, motion: (motion.trim() || text).slice(0, PROMPT_MAX) });
   };
   const want = !version
     ? ""
@@ -1729,7 +1575,7 @@ export default function Studio() {
     if (standalone)
       return message("Bản HTML chỉ thử giao diện. Mở Studio để tạo video.");
     if (!has("tryon")) return message("Thêm node Try-On để nhận kết quả.");
-    if (!Number.isInteger(cfg.seed) || cfg.seed < 0 || cfg.seed > 2147483647)
+    if (!validSeed(cfg.seed))
       return message("Kiểm tra lại seed.");
     if (!wear && fresh && look?.status === "done" && !(shot?.status === "done" && version!.want === want))
       return makeShot();
@@ -1749,7 +1595,7 @@ export default function Studio() {
     const first = wear ? shot : look;
     const same = !!first && first.status !== "failed" &&
       ((!wear && first.status === "done") || version!.want === want);
-    const seed = fresh && same ? (cfg.seed + 1) % 2147483648 : cfg.seed;
+    const seed = fresh && same ? nextSeed(cfg.seed) : cfg.seed;
     patch({ seed });
     const body = new FormData();
     const seconds = out.length;
@@ -1804,7 +1650,7 @@ export default function Studio() {
     names,
     drop,
     swap: mask,
-    result: result ? "/api/jobs/" + result + "/video" : "",
+    result: result ? jobFile(result, "video") : "",
     status: result
       ? job?.ai
         ? "Tải MP4 AI"
@@ -1835,7 +1681,7 @@ export default function Studio() {
     (!standalone && !info?.ffmpeg);
   if (wan)
     Object.assign(tools, {
-      result: shot?.status === "done" ? `/api/jobs/${shot.id}/video` : "",
+      result: shot?.status === "done" ? jobFile(shot.id, "video") : "",
       status: step
         ? `${stage} · ${words[step.status]}${step.log ? " · " + step.log : ""}`
         : failed
@@ -1857,7 +1703,6 @@ export default function Studio() {
   Object.assign(tools, {
     has,
     focus: insert,
-    addRef: nextRef && has("tryon") ? () => insert(nextRef) : undefined,
     sent,
     label,
     out,
@@ -2020,20 +1865,15 @@ export default function Studio() {
       <label className="button tool" title="Nhập JSON Studio v1">
         <Upload size={16} />
         <span>Nhập</span>
-        <input
-          type="file"
-          hidden
+        <FileInput
           accept=".json"
-          onChange={async (e) => {
-            const f = e.target.files?.[0];
-            e.target.value = "";
-            if (f)
-              try {
-                if (f.size > 500000) throw Error();
-                change(unpack(await f.text()));
-              } catch {
-                message("Cần tệp JSON Studio v1 hợp lệ.");
-              }
+          pick={async (f) => {
+            try {
+              if (f.size > 500000) throw Error();
+              change(unpack(await f.text()));
+            } catch {
+              message("Cần tệp JSON Studio v1 hợp lệ.");
+            }
           }}
         />
       </label>
