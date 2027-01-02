@@ -321,7 +321,7 @@ body {
 .primary:hover {
   background: #327cf9 !important;
 }
-.planFrame {
+.guideFrame {
   display: block;
   width: 100%;
   height: calc(100dvh - var(--head));
@@ -1262,7 +1262,7 @@ label.placeholder:hover {
   .beside > :not(.appbar, .job-queue) {
     margin-right: 300px;
   }
-  .beside > .planFrame {
+  .beside > .guideFrame {
     width: calc(100% - 300px);
   }
 }

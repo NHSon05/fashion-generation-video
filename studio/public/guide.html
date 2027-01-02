@@ -1,0 +1,184 @@
+<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Studio · Hướng dẫn sử dụng</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--line:#33363f;--muted:#a2a9b8;--blue:#8ab7ff;scroll-behavior:smooth}
+body{margin:0;background:#141519;color:#dfe3ec;font:15px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif}
+main{max-width:1120px;margin:auto;padding:32px 36px 72px;display:grid;grid-template-columns:210px minmax(0,1fr);gap:12px 48px;align-items:start}
+header{grid-column:1/-1;margin-bottom:16px}
+h1,h2,h3,p,ol,ul{margin:0}
+h1{font-size:30px;line-height:1.25;letter-spacing:-.6px;color:#f1f3f8}
+h2{font-size:21px;letter-spacing:-.3px;color:#f1f3f8}
+h3{font-size:15px;color:#f1f3f8;margin-top:20px}
+header p,.lead{color:var(--muted);margin-top:4px}
+a{color:var(--blue)}
+a:focus-visible{outline:2px solid var(--blue);outline-offset:3px;border-radius:3px}
+nav{position:sticky;top:24px;display:grid;gap:2px}
+nav a{padding:6px 10px;border-radius:7px;color:var(--muted);text-decoration:none;font-size:14px}
+nav a:hover{background:#23262f;color:#fff}
+section{scroll-margin-top:24px;padding-bottom:32px;margin-bottom:32px;border-bottom:1px solid var(--line)}
+section:last-child{border:0;margin:0}
+ol,ul{padding-left:22px;margin-top:12px}
+li{margin:7px 0;padding-left:4px}
+li::marker{color:var(--blue)}
+b{font-weight:600;color:#f1f3f8}
+kbd,code{font:13px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;color:#c4d9ff;background:#23262f;border-radius:5px;padding:2px 6px}
+kbd{border:1px solid #434753}
+.ex{margin-top:12px;padding:12px 16px;background:#1c1e24;border:1px solid var(--line);border-radius:9px}
+.note{margin-top:16px;padding:12px 16px;background:#1a2731;border-radius:9px;color:#d3e4f7}
+figure{margin:18px 0 0}
+figure img{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:9px}
+figure.small{max-width:460px}
+figcaption{margin-top:6px;color:var(--muted);font-size:13px}
+.scroll{overflow-x:auto;margin-top:12px}
+table{border-collapse:collapse;width:100%}
+th,td{text-align:left;vertical-align:top;padding:9px 16px 9px 0;border-bottom:1px solid var(--line)}
+th{color:var(--muted);font-weight:500;font-size:13px}
+td:first-child{color:#f1f3f8;min-width:130px}
+.news td:first-child{min-width:0}
+@media(max-width:760px){main{grid-template-columns:minmax(0,1fr);padding:22px 16px 48px}h1{font-size:25px}nav{position:static;grid-template-columns:1fr 1fr;margin-bottom:20px}}
+</style>
+<main>
+<header><h1>Hướng dẫn sử dụng</h1><p>Từ ảnh hoặc video của bạn đến video thời trang hoàn chỉnh. Người và trang phục trong hình là hình vẽ minh họa, không phải kết quả của model. Bấm vào hình để xem lớn.</p></header>
+<nav aria-label="Mục lục">
+<a href="#start">Bắt đầu</a><a href="#create">Tạo video</a><a href="#swap">Thay đồ</a><a href="#look">Ảnh → Video</a><a href="#jobs">Theo dõi tác vụ</a><a href="#canvas">Thao tác và phím tắt</a><a href="#limits">Giới hạn tệp</a><a href="#errors">Khi gặp lỗi</a><a href="#data">Dữ liệu và chi phí</a><a href="#news">Có gì mới</a>
+</nav>
+<div>
+<section id="start"><h2>Bắt đầu</h2>
+<p class="lead">Nhìn nhãn ở góc trên bên phải để biết Studio đang chạy ở đâu.</p>
+<div class="scroll"><table>
+<tr><th>Nhãn</th><th>Ý nghĩa</th></tr>
+<tr><td>Qwen → Wan · GPU</td><td>Model thật. Dùng được Tạo video, Thay đồ và Ảnh → Video.</td></tr>
+<tr><td>CPU · Kiểm tra</td><td>Chỉ thử thao tác. Kết quả là bản mô phỏng, chưa thay đồ và chưa có chuyển động.</td></tr>
+<tr><td>ComfyUI · GPU</td><td>Chỉ dùng được thay đồ bằng VACE, cần thêm vùng thay đồ hoặc video mask.</td></tr>
+<tr><td>API chưa kết nối</td><td>Máy chủ chưa chạy hoặc đã tắt. Khởi động lại rồi tải lại trang.</td></tr>
+</table></div>
+<h3>Mở Studio bằng Google Colab</h3>
+<ol>
+<li>Mở <a target="_blank" rel="noopener" href="https://colab.research.google.com/github/NHSon05/fashion-generation-video/blob/main/notebooks/fashion-colab-a100.ipynb">notebook trên Colab</a>, chọn <b>Runtime → Change runtime type → A100 GPU</b>. Cần GPU từ 40 GB.</li>
+<li>Chạy lần lượt ô 1 đến ô 5. Đừng bấm “Run all”, vì ô 7 sẽ tắt máy.</li>
+<li>Mở link <code>8000-….colab.dev</code> do ô 5 in ra.</li>
+</ol>
+<p class="note">Lần đầu dùng mỗi chức năng sẽ lâu hơn, vì máy phải tải model của chức năng đó.</p>
+</section>
+
+<section id="create"><h2>Tạo video</h2>
+<p class="lead">Ghép người, trang phục và nền từ nhiều ảnh, rồi biến thành video 1–5 giây.</p>
+<ol>
+<li>Trong tab <b>Workflow</b>, chọn chế độ <b>Tạo video</b> ở nút dưới ô prompt.</li>
+<li>Chọn ảnh vào các thẻ. Ảnh được đánh số theo thứ tự bạn chọn. 1–3 ảnh cho kết quả tốt nhất, tối đa 6.</li>
+<li>Ở ô <b>Ghép ảnh</b>, viết prompt và gọi ảnh theo số.</li>
+<li>Ở ô <b>Chuyển động</b>, tả cử chỉ và máy quay. Có thể bỏ trống.</li>
+<li>Bấm nút cấu hình bên cạnh để chọn thời lượng, FPS và chất lượng, rồi bấm <b>Tạo video</b>. Studio ghép ảnh trước, sau đó tự làm video.</li>
+</ol>
+<figure><a href="/guide/create-setup.png" target="_blank"><img src="/guide/create-setup.png" width="2064" height="1533" loading="lazy" alt="Bốn thẻ ảnh nối vào thẻ kết quả, bên dưới là ô Ghép ảnh và ô Chuyển động"></a><figcaption>Bước 2–4: ảnh đã đánh số ở bên trái, prompt và chuyển động ở bên dưới thẻ kết quả.</figcaption></figure>
+<figure class="small"><a href="/guide/create-settings.png" target="_blank"><img src="/guide/create-settings.png" width="842" height="467" loading="lazy" alt="Bảng cấu hình đang mở với thời lượng, FPS và chất lượng"></a><figcaption>Bước 5: chọn thời lượng, FPS và chất lượng. Nút tròn có mũi tên để chạy.</figcaption></figure>
+<div class="ex"><b>Ghép ảnh:</b> Người ở ảnh 1 mặc áo ở ảnh 2 và quần ở ảnh 3, đứng trước quán cà phê ở ảnh 4, nắng chiều.<br><b>Chuyển động:</b> Bước chậm về phía trước, xoay vai nhẹ, máy quay cố định.</div>
+<h3>Chưa ưng ý?</h3>
+<ul>
+<li>Nhập chỗ cần đổi dưới kết quả rồi bấm <b>Sửa ảnh</b>. Xem ảnh mới, ưng thì bấm <b>Duyệt & tạo video</b>.</li>
+<li>Bấm <b>Quay lại bản trước</b> để xem lại bản cũ.</li>
+<li>Chỉ đổi chuyển động, thời lượng, FPS hoặc chất lượng thì ảnh ghép được giữ lại, không phải làm lại từ đầu.</li>
+</ul>
+<figure class="small"><a href="/guide/create-review.png" target="_blank"><img src="/guide/create-review.png" width="828" height="982" loading="lazy" alt="Ảnh ghép đã sửa nền sang buổi tối, bên dưới có nút Sửa ảnh, Quay lại bản trước và Duyệt và tạo video"></a><figcaption>Đã sửa nền sang buổi tối. Ưng thì duyệt để làm video.</figcaption></figure>
+<h3>Nhờ Gemini viết prompt</h3>
+<p>Khi máy chủ có key Gemini và ô prompt đang trống, nhấn <kbd>Tab</kbd> hoặc nút <b>Gemini viết giúp</b>. Lúc đó ảnh mới được gửi tới Google.</p>
+</section>
+
+<section id="swap"><h2>Thay đồ</h2>
+<p class="lead">Đổi trang phục trong một video có sẵn. Chuyển động và âm thanh gốc được giữ lại.</p>
+<ol>
+<li>Trong tab <b>Workflow</b>, đổi chế độ sang <b>Thay đồ</b>.</li>
+<li>Chọn video vào thẻ <b>Video người mẫu</b>.</li>
+<li>Chọn 1–6 ảnh trang phục. Chỉ nối ảnh trang phục, không nối ảnh người hay ảnh nền.</li>
+<li>Prompt không bắt buộc. Dùng khi bạn chỉ muốn mặc một số ảnh.</li>
+<li>Chọn thời lượng từ 3 đến 30 giây trong nút cấu hình, rồi bấm <b>Thay đồ</b>. Video được lấy từ giây đầu tiên.</li>
+</ol>
+<figure class="small"><a href="/guide/swap-mode.png" target="_blank"><img src="/guide/swap-mode.png" width="770" height="327" loading="lazy" alt="Danh sách chế độ gồm Tạo video và Thay đồ"></a><figcaption>Bước 1: bấm nút chế độ dưới ô prompt rồi chọn Thay đồ.</figcaption></figure>
+<figure><a href="/guide/swap.png" target="_blank"><img src="/guide/swap.png" width="2004" height="1110" loading="lazy" alt="Video người mẫu và hai ảnh trang phục nối vào thẻ kết quả WearAct"></a><figcaption>Bước 2–5: video gốc bên trái, ảnh trang phục ở giữa, video đã thay đồ bên phải.</figcaption></figure>
+<div class="ex"><b>Prompt:</b> Mặc áo ở ảnh 1 và quần ở ảnh 2, giữ nguyên giày.</div>
+<p class="note">Ảnh không được prompt nhắc tới sẽ mờ đi và không được dùng. Model WearAct chỉ được phép dùng cho mục đích phi thương mại.</p>
+</section>
+
+<section id="look"><h2>Ảnh → Video</h2>
+<p class="lead">Cách đơn giản nhất: một ảnh người mẫu và một ảnh trang phục.</p>
+<ol>
+<li>Chọn <b>Ảnh người mẫu</b> và <b>Ảnh trang phục</b>, bấm <b>Tạo ảnh thử đồ</b>.</li>
+<li>Kiểm tra mặt, tay, màu và đường may. Đạt thì bấm <b>Duyệt ảnh</b>.</li>
+<li>Tả chuyển động nếu muốn, chọn profile rồi bấm <b>Tạo video</b>. Xong thì bấm <b>Tải MP4</b>.</li>
+</ol>
+<figure><a href="/guide/look.png" target="_blank"><img src="/guide/look.png" width="1920" height="1206" loading="lazy" alt="Ba cột: ảnh thử đồ, duyệt ảnh và video"></a><figcaption>Làm lần lượt từ trái sang phải.</figcaption></figure>
+</section>
+
+<section id="jobs"><h2>Theo dõi tác vụ</h2>
+<ul>
+<li>Tác vụ chạy trên máy chủ. Bạn có thể đổi tab hoặc tải lại trang mà không làm nó dừng.</li>
+<li>Chấm trên tên tab cho biết đang có tác vụ chạy hoặc vừa có kết quả mới.</li>
+<li>Bấm <b>Tác vụ</b> ở góc trên để xem danh sách, phần trăm tiến trình và tải kết quả cũ.</li>
+<li>Gửi được tối đa 4 tác vụ chưa xong. Máy làm lần lượt từng cái.</li>
+</ul>
+<figure class="small"><a href="/guide/jobs.png" target="_blank"><img src="/guide/jobs.png" width="450" height="456" loading="lazy" alt="Danh sách tác vụ với một tác vụ đang chạy 62 phần trăm"></a><figcaption>Bảng Tác vụ: đang chạy, đang đợi và đã xong.</figcaption></figure>
+</section>
+
+<section id="canvas"><h2>Thao tác và phím tắt</h2>
+<ul>
+<li>Nhấp chuột phải vào nền để thêm ảnh hoặc node. Nhấp chuột phải vào thẻ hay dây để xem thao tác.</li>
+<li>Kéo biểu tượng bên phải thẻ tới cổng của thẻ kết quả để nối dây.</li>
+<li>Kéo nền để di chuyển, cuộn để phóng to hoặc thu nhỏ.</li>
+</ul>
+<figure class="small"><a href="/guide/menu.png" target="_blank"><img src="/guide/menu.png" width="738" height="525" loading="lazy" alt="Menu chuột phải với mục Thêm ảnh và danh sách thẻ"></a><figcaption>Nhấp chuột phải vào nền để thêm ảnh hoặc đi tới một thẻ.</figcaption></figure>
+<div class="scroll"><table>
+<tr><th>Phím</th><th>Tác dụng</th></tr>
+<tr><td><kbd>Ctrl / ⌘</kbd> <kbd>Enter</kbd></td><td>Chạy. Bấm ra ngoài ô nhập trước.</td></tr>
+<tr><td><kbd>Ctrl / ⌘</kbd> <kbd>Z</kbd></td><td>Hoàn tác thao tác với thẻ và dây. Thêm <kbd>Shift</kbd> để làm lại.</td></tr>
+<tr><td><kbd>Ctrl / ⌘</kbd> <kbd>S</kbd></td><td>Lưu workflow thành tệp JSON. Tệp này không chứa ảnh và video.</td></tr>
+<tr><td><kbd>F</kbd></td><td>Đưa mọi thẻ vào vừa màn hình.</td></tr>
+<tr><td><kbd>Delete</kbd></td><td>Xóa thẻ hoặc dây đang chọn.</td></tr>
+</table></div>
+</section>
+
+<section id="limits"><h2>Giới hạn tệp</h2>
+<div class="scroll"><table>
+<tr><th>Loại</th><th>Định dạng</th><th>Tối đa</th></tr>
+<tr><td>Ảnh</td><td>JPG, PNG, WebP</td><td>20 MiB mỗi ảnh, 6 ảnh mỗi lượt</td></tr>
+<tr><td>Video người mẫu</td><td>MP4, MOV</td><td>100 MiB</td></tr>
+<tr><td>Tổng một lần gửi</td><td></td><td>220 MiB</td></tr>
+<tr><td>Prompt</td><td></td><td>1500 ký tự</td></tr>
+</table></div>
+</section>
+
+<section id="errors"><h2>Khi gặp lỗi</h2>
+<div class="scroll"><table>
+<tr><th>Bạn thấy</th><th>Cách xử lý</th></tr>
+<tr><td>Prompt nhắc ảnh chưa có</td><td>Sửa số ảnh trong prompt, hoặc chọn và nối thêm ảnh.</td></tr>
+<tr><td>Hàng đợi đã đầy</td><td>Đợi một tác vụ xong rồi gửi lại.</td></tr>
+<tr><td>Hàng đợi tạm dừng</td><td>Mở <b>Tác vụ</b> và đọc lý do. Chỉ bấm <b>Tiếp tục</b> khi lượt GPU cũ đã dừng hẳn.</td></tr>
+<tr><td>GPU không đủ</td><td>Đổi sang máy có GPU từ 40 GB, ví dụ A100.</td></tr>
+<tr><td>Mất kết nối</td><td>Đợi Studio tự nối lại, không cần gửi lại. Nếu lâu quá, kiểm tra máy Colab còn chạy không.</td></tr>
+<tr><td>Kết quả sai mặt hoặc trang phục</td><td>Giảm còn 1–3 ảnh, tả rõ ảnh nào là người và ảnh nào là đồ, rồi chạy lại.</td></tr>
+<tr><td>Ảnh biến mất sau khi tải lại trang</td><td>Trình duyệt không giữ tệp đã chọn. Chọn lại ảnh để chạy tiếp, kết quả cũ vẫn còn.</td></tr>
+</table></div>
+</section>
+
+<section id="data"><h2>Dữ liệu và chi phí</h2>
+<ul>
+<li>Ảnh, video và prompt được gửi tới máy đang chạy Studio. Riêng Gemini chỉ nhận ảnh khi bạn bấm nhờ viết prompt.</li>
+<li>Tải kết quả về trước khi tắt máy GPU. Trên Colab, ô 6 tải tất cả thành một tệp ZIP, ô 7 tắt máy.</li>
+<li>Đóng trình duyệt không dừng máy thuê và không dừng tính tiền.</li>
+<li>Chỉ dùng ảnh và video bạn có quyền sử dụng, nhất là ảnh người thật.</li>
+</ul>
+</section>
+
+<section id="news"><h2>Có gì mới</h2>
+<h3>30/12/2026</h3>
+<div class="scroll"><table class="news">
+<tr><th>Giờ</th><th>Thay đổi</th><th>Commit</th><th>PR</th></tr>
+<tr><td>15:31</td><td>Gửi được tối đa 4 tác vụ, máy làm lần lượt. Có bảng Tác vụ bên cạnh.</td><td><a target="_blank" rel="noopener" href="https://github.com/NHSon05/fashion-generation-video/commit/00a25c1">00a25c1</a></td><td><a target="_blank" rel="noopener" href="https://github.com/NHSon05/fashion-generation-video/pull/10">#10</a></td></tr>
+<tr><td>15:42</td><td>Thêm nút Tiếp tục khi hàng đợi bị tạm dừng.</td><td><a target="_blank" rel="noopener" href="https://github.com/NHSon05/fashion-generation-video/commit/bd16c80">bd16c80</a></td><td><a target="_blank" rel="noopener" href="https://github.com/NHSon05/fashion-generation-video/pull/10">#10</a></td></tr>
+<tr><td>15:49</td><td>Bộ kiểm tra chấp nhận mọi giới hạn thời gian Colab bạn chọn.</td><td><a target="_blank" rel="noopener" href="https://github.com/NHSon05/fashion-generation-video/commit/592e910">592e910</a></td><td><a target="_blank" rel="noopener" href="https://github.com/NHSon05/fashion-generation-video/pull/10">#10</a></td></tr>
+<tr><td>16:35</td><td>Bỏ tệp LICENSE-SPEC-KIT.txt, thay bằng đường dẫn tới giấy phép.</td><td><a target="_blank" rel="noopener" href="https://github.com/NHSon05/fashion-generation-video/commit/2fea1b2">2fea1b2</a></td><td><a target="_blank" rel="noopener" href="https://github.com/NHSon05/fashion-generation-video/pull/11">#11</a></td></tr>
+<tr><td>16:42</td><td>Ô prompt gọn hơn, tự cao theo chữ. Nút gửi không bị đẩy khỏi màn hình.</td><td><a target="_blank" rel="noopener" href="https://github.com/NHSon05/fashion-generation-video/commit/7fa7241">7fa7241</a></td><td><a target="_blank" rel="noopener" href="https://github.com/NHSon05/fashion-generation-video/pull/12">#12</a></td></tr>
+<tr><td>17:26</td><td>Gom component và hàm dùng chung vào một tệp. Giao diện giữ nguyên.</td><td><a target="_blank" rel="noopener" href="https://github.com/NHSon05/fashion-generation-video/commit/3778b79">3778b79</a></td><td><a target="_blank" rel="noopener" href="https://github.com/NHSon05/fashion-generation-video/pull/13">#13</a></td></tr>
+</table></div>
+</section>
+</div>
+</main></html>
