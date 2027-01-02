@@ -1903,7 +1903,7 @@ export default function Studio() {
             [
               ["flow", "Workflow", Workflow],
               ["look", "Ảnh → Video", Clapperboard],
-              ["plan", "Kế hoạch", BookOpen],
+              ["guide", "Hướng dẫn", BookOpen],
             ] as const
           ).map(([id, label, I]) => (
             <button
@@ -1971,8 +1971,8 @@ export default function Studio() {
       <div hidden={tab !== "look"}>
         <LookVideo engine={info?.engine} review={review} onBusy={(live) => mark("look", live)} />
       </div>
-      {tab === "plan" ? (
-        <iframe title="Kế hoạch dự án" className="planFrame" src="/plan.html" />
+      {tab === "guide" ? (
+        <iframe title="Hướng dẫn sử dụng" className="guideFrame" src="/guide.html" />
       ) : tab === "look" ? null : (
         <div className="editor">
           <div className="rail">
@@ -2278,8 +2278,8 @@ export default function Studio() {
                         lưu JSON Studio v1. Tệp media được chọn lại khi mở phiên
                         mới.
                       </p>
-                      <button onClick={() => setTab("plan")}>
-                        Xem kế hoạch T4
+                      <button onClick={() => setTab("guide")}>
+                        Xem hướng dẫn đầy đủ
                       </button>
                     </>
                   )}

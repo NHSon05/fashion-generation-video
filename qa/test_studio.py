@@ -1,7 +1,5 @@
 """Test the actual frontend export and a temporary CPU-only FastAPI server."""
 import base64
-import csv
-import io
 import json
 import re
 import socket
@@ -138,8 +136,8 @@ class StudioUI(unittest.TestCase):
         self.config("Số khung hình").select_option("9")
         self.config("seed").fill("1234")
         nav = page.get_by_role("navigation")
-        expect(nav.get_by_role("button")).to_have_text(["Workflow", "Ảnh → Video", "Kế hoạch"])
-        nav.get_by_text("Kế hoạch", exact=True).click()
+        expect(nav.get_by_role("button")).to_have_text(["Workflow", "Ảnh → Video", "Hướng dẫn"])
+        nav.get_by_text("Hướng dẫn", exact=True).click()
         nav.get_by_text("Workflow", exact=True).click()
         expect(page.locator(".composer").get_by_label("Prompt")).to_have_value("Váy lụa hồng, giữ nếp gấp")
         expect(self.config("Số khung hình")).to_have_value("9")
@@ -627,7 +625,7 @@ class StudioUI(unittest.TestCase):
         bar = page.get_by_role("progressbar", name="Tiến trình")
         expect(bar).to_have_attribute("value", "42")
         expect(page.locator(".progress:visible")).to_contain_text("42%")
-        tab("Kế hoạch").click()
+        tab("Hướng dẫn").click()
         expect(nav.get_by_role("img", name="Đang chạy")).to_be_visible()
         tab("Ảnh → Video").click()  # progress and picked files are still there
         expect(bar).to_be_visible()
@@ -639,6 +637,17 @@ class StudioUI(unittest.TestCase):
         tab("Ảnh → Video").click()
         expect(nav.get_by_role("img")).to_have_count(0)
         expect(page.get_by_role("button", name="Duyệt ảnh")).to_be_visible()
+
+    def test_forgets_a_job_the_server_no_longer_has(self):
+        page = self.p
+        page.route("**/api/info", lambda r: r.fulfill(json={"engine": "comfy", "ffmpeg": True}))
+        page.route("**/api/jobs/gone", lambda r: r.fulfill(status=404, json={"detail": "x"}))
+        page.goto(self.url)
+        page.evaluate("localStorage.setItem('fashion.job', 'gone')")
+        with page.expect_response("**/api/jobs/gone"):
+            page.reload()
+        page.wait_for_function("localStorage.getItem('fashion.job') === null")
+        expect(page.locator(".n-tryon")).to_contain_text("Chưa có kết quả")
 
     def test_home_opens_workflow(self):
         page = self.p
@@ -884,23 +893,20 @@ class StudioUI(unittest.TestCase):
         expect(card).to_contain_text("Tải clip kiểm tra · chưa thay đồ")
         expect(card).not_to_contain_text("Tải MP4 AI")
 
-    def test_plan(self):
+    def test_guide(self):
         self.open_demo()
-        self.p.get_by_role("navigation").get_by_text("Kế hoạch", exact=True).click()
-        f = self.p.frame_locator(".planFrame")
-        expect(f.locator("[data-sprint]")).to_have_count(5)
-        box = f.locator('input[type=checkbox]').first
-        box.check()
-        self.p.reload()
-        self.p.get_by_role("navigation").get_by_text("Kế hoạch", exact=True).click()
-        expect(box).to_be_checked()
-        with self.p.expect_download() as dl:
-            f.get_by_role("button", name="Xuất CSV").click()
-        rows = list(csv.DictReader(io.StringIO(dl.value.path().read_text(encoding="utf-8-sig"))))
-        self.assertEqual(len(rows), 20)
-        self.assertEqual(len(set(r["ID"] for r in rows)), 20)
-        for row in rows:
-            self.assertTrue(all(row[k] for k in ["Red", "Green", "Refactor", "Nghiệm thu"]))
+        self.p.get_by_role("navigation").get_by_text("Hướng dẫn", exact=True).click()
+        guide = self.p.frame_locator(".guideFrame")
+        links = guide.get_by_role("navigation", name="Mục lục").get_by_role("link")
+        expect(links).to_have_count(10)
+        for link in links.all():  # every entry leads to its own section
+            section = guide.locator("section" + link.get_attribute("href"))
+            expect(section.get_by_role("heading", level=2)).to_have_text(link.inner_text())
+        images = guide.locator("figure img")
+        expect(images).to_have_count(8)
+        for image in images.all():
+            image.scroll_into_view_if_needed()
+            expect(image).not_to_have_js_property("naturalWidth", 0)
 
 
 if __name__ == "__main__":

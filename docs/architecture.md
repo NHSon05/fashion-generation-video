@@ -23,7 +23,7 @@ flowchart TD
     K --> L["Xem trước và tải xuống"]
 ```
 
-**Frontend** — Next.js 16 App Router xuất trang tĩnh vào `studio/dist`. Layout nạp CSS chung và trang chính nạp Studio phía client vì trình dựng dùng localStorage, canvas và video. VACE và Workflow tiếp tục chia sẻ trạng thái. Tab Kế hoạch nạp `studio/public/plan.html`. Trong khi phát triển, `make dev-ui` chạy cổng 3000 và chuyển tiếp `/api` tới `make dev-api` trên cổng 8000. Khi triển khai, FastAPI phục vụ bản xuất trực tiếp cùng API, không cần tiến trình Node.js trên máy GPU.
+**Frontend** — Next.js 16 App Router xuất trang tĩnh vào `studio/dist`. Layout nạp CSS chung và trang chính nạp Studio phía client vì trình dựng dùng localStorage, canvas và video. VACE và Workflow tiếp tục chia sẻ trạng thái. Tab Hướng dẫn nạp `studio/public/guide.html`. Trong khi phát triển, `make dev-ui` chạy cổng 3000 và chuyển tiếp `/api` tới `make dev-api` trên cổng 8000. Khi triển khai, FastAPI phục vụ bản xuất trực tiếp cùng API, không cần tiến trình Node.js trên máy GPU.
 
 **Trên Mac** — `make run` phục vụ bản web đã build cùng API ở cổng 8000. Chế độ này kiểm tra cả nguồn, ảnh và mask nếu workflow có node thay đồ. Trường `ai=false` trong bản ghi xác nhận clip trả về là nguồn đã chuẩn hóa. Ảnh đầu vào được lặp thành clip tĩnh. Tạo chuyển động mới từ một ảnh là bài toán khác.
 

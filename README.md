@@ -4,7 +4,7 @@ A web studio for making **AI fashion videos** from model photos, garment photos 
 
 > **Status:** single-user MVP. Every flow is covered by CPU tests. Timing, VRAM and quality numbers on real GPUs are still being collected. See [milestones](specs/001-video-tryon/tasks.md).
 
-[Architecture](docs/architecture.md) · [MVP spec](specs/001-video-tryon/spec.md) · [Colab A100 notebook](notebooks/fashion-colab-a100.ipynb) · **Kế hoạch** (Plan) tab inside the Studio
+[Architecture](docs/architecture.md) · [MVP spec](specs/001-video-tryon/spec.md) · [Colab A100 notebook](notebooks/fashion-colab-a100.ipynb) · **Hướng dẫn** (user guide) tab inside the Studio
 
 The Studio UI is in Vietnamese. Button and tab names below are quoted as they appear, with an English gloss.
 
@@ -77,7 +77,7 @@ flowchart LR
 - **Studio:** a Next.js 16, React 19 and React Flow UI, exported as a static site to `studio/dist`. It has three tabs:
   - **Workflow:** a ComfyUI-style node editor.
   - **Ảnh → Video** (Image → Video).
-  - **Kế hoạch** (Plan).
+  - **Hướng dẫn** (user guide).
 
   FastAPI serves these files itself, so the GPU machine needs no Node.js.
 
@@ -324,7 +324,7 @@ Checks before renting:
 ```
 studio/src/        UI: Studio.tsx (Workflow, tabs), LookVideo.tsx (Image → Video tab),
                    shared.tsx (job tracking, API calls, fields and menu that both use)
-studio/public/     plan.html (Plan tab)
+studio/public/     guide.html and guide/ (user guide tab and its screenshots)
 gpu/app.py         FastAPI: endpoints, bounded FIFO queue, duplicate protection, recovery on restart
 gpu/fashion.py     fashion engine: model download, pinned libraries, worker runs, time limits
 gpu/workers/       qwen_look.py · wan_clip.py · wearact_swap.py (run in their own process on the GPU)

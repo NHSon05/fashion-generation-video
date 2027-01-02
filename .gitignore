@@ -52,5 +52,6 @@ studio/.next/
 studio/out/
 studio/next-env.d.ts
 *.tsbuildinfo
-# README screenshots only: illustrated placeholders, no real people
+# README and guide screenshots only: illustrated placeholders, no real people
 !docs/images/*.png
+!studio/public/guide/*.png
